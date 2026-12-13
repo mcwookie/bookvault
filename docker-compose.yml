@@ -1,0 +1,26 @@
+# Server: web UI + job queue + built-in worker. Intended for the Docker host (.46).
+#   cp example.env .env   # then edit
+#   docker compose up -d --build
+services:
+  bookvault:
+    build: .
+    image: bookvault:latest
+    container_name: bookvault
+    restart: unless-stopped
+    ports:
+      - "${BV_HTTP_PORT:-8095}:8080"
+    env_file: .env
+    environment:
+      TZ: ${TZ:-America/Chicago}
+    volumes:
+      - ${BV_CONFIG_PATH:-./config}:/config      # DB, Audible auth, ebook keys (secrets: back up, don't commit)
+      - ${BV_DATA_PATH:-./data}:/data            # uploaded files waiting to be processed
+      - ${BV_WATCH_PATH:-./watch}:/watch         # drop folder, auto-processed
+      - ${BV_OUTPUT_PATH:-./output}:/output      # finished EPUBs / MP4s (point at the NAS)
+      - ${BV_WORK_PATH:-./work}:/work            # scratch space for the built-in worker
+    # .46 froze from RAM exhaustion on 2026-12-06: keep this container bounded
+    mem_limit: ${BV_MEM_LIMIT:-2g}
+    cpus: ${BV_CPUS:-2}
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

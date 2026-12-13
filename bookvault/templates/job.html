@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="row"><h1>Job #{{ job.id }}: {{ job.title or job.kind }}</h1></div>
+<div class="panel">
+  <div class="row">
+    <span class="badge {{ job.status }}" id="status">{{ job.status }}</span>
+    <span class="muted small">{{ job.kind }} · attempt {{ job.attempts }} · worker {{ job.worker or '—' }}</span>
+    <span class="spacer"></span>
+    {% if job.status == 'queued' %}
+    <label class="inline small">Run on
+      <select onchange="api('/api/jobs/{{ job.id }}/prefer',{body:{prefer:this.value}})">
+        {% for p in ['any','local','remote'] %}<option value="{{ p }}" {{ 'selected' if job.prefer==p }}>{{ {'any':'any worker','local':'this server','remote':'remote worker'}[p] }}</option>{% endfor %}
+      </select></label>
+    {% endif %}
+    <button onclick="jobAction({{ job.id }},'cancel')">Cancel</button>
+    <button onclick="jobAction({{ job.id }},'retry')">Retry</button>
+  </div>
+  <div class="bar" style="margin-top:12px"><i id="bar" style="width:{{ (job.progress*100)|round }}%"></i></div>
+  <p class="small muted" id="message">{{ job.message or '' }}</p>
+  {% if job.result and job.result.outputs %}<h2>Output</h2><ul class="small">{% for o in job.result.outputs %}<li><code>{{ o }}</code></li>{% endfor %}</ul>{% endif %}
+  {% if inputs %}<h2>Inputs</h2><ul class="small">{% for f in inputs %}<li>{{ f.name }} <span class="muted">({{ (f.size / 1048576)|round(1) }} MB)</span></li>{% endfor %}</ul>{% endif %}
+</div>
+<h2>Log</h2>
+<pre class="log" id="log"></pre>
+<script>
+let last = 0; const logEl = document.getElementById("log");
+window.refreshJobs = () => location.reload();
+const stop = poll(async () => {
+  const r = await api(`/api/jobs/{{ job.id }}/log?after=${last}`);
+  for (const l of r.lines) { logEl.textContent += new Date(l.ts * 1000).toLocaleTimeString() + "  " + l.line + "\n"; last = l.id; }
+  if (r.lines.length) logEl.scrollTop = logEl.scrollHeight;
+  document.getElementById("bar").style.width = Math.round(r.progress * 100) + "%";
+  document.getElementById("message").textContent = r.message || "";
+  const st = document.getElementById("status");
+  if (st.textContent !== r.status) { st.textContent = r.status; st.className = "badge " + r.status; if (["done","failed","canceled"].includes(r.status)) setTimeout(() => location.reload(), 500); }
+}, 2000);
+</script>
+{% endblock %}

@@ -1,0 +1,252 @@
+"""Job queue shared by the built-in worker and remote workers.
+
+Workers *pull* jobs. A job's `prefer` field decides who may take it:
+  any    - first worker to ask gets it
+  local  - only the built-in worker
+  remote - remote workers; the built-in worker takes it as a fallback when no
+           remote worker is online, or after the job has waited
+           `remote_grace_seconds`.
+The executable spec (download URLs, keys) is built at claim time so URLs and
+licences are fresh.
+"""
+from __future__ import annotations
+
+import logging
+
+from . import db, settings
+
+log = logging.getLogger(__name__)
+
+REMOTE_ONLINE_SECONDS = 90
+STALE_SECONDS = 300
+MAX_ATTEMPTS = 3
+ACTIVE = ("queued", "running")
+
+
+def create(kind: str, payload: dict, *, title: str = "", account_id: int | None = None,
+           asin: str | None = None, prefer: str = "any") -> int:
+    return db.ex(
+        "INSERT INTO jobs(kind, title, account_id, asin, prefer, payload, created) "
+        "VALUES(?,?,?,?,?,?,?)",
+        (kind, title, account_id, asin, prefer, db.dumps(payload), db.now()))
+
+
+def get(job_id: int) -> dict | None:
+    r = db.q1("SELECT * FROM jobs WHERE id=?", (job_id,))
+    return _row(r) if r else None
+
+
+def _row(r) -> dict:
+    d = dict(r)
+    d["payload"] = db.loads(d["payload"], {})
+    d["result"] = db.loads(d["result"], None)
+    return d
+
+
+def listing(limit: int = 200, status: str | None = None) -> list[dict]:
+    if status:
+        rows = db.q("SELECT * FROM jobs WHERE status=? ORDER BY id DESC LIMIT ?", (status, limit))
+    else:
+        rows = db.q("SELECT * FROM jobs ORDER BY "
+                    "CASE status WHEN 'running' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END, id DESC "
+                    "LIMIT ?", (limit,))
+    return [_row(r) for r in rows]
+
+
+def active_for_asin(account_id: int, asin: str) -> bool:
+    return db.q1("SELECT 1 FROM jobs WHERE account_id=? AND asin=? AND status IN ('queued','running')",
+                 (account_id, asin)) is not None
+
+
+def log_line(job_id: int, line: str) -> None:
+    db.ex("INSERT INTO job_log(job_id, ts, line) VALUES(?,?,?)", (job_id, db.now(), line[:4000]))
+
+
+def logs(job_id: int, after: int = 0) -> list[dict]:
+    return [dict(r) for r in db.q("SELECT id, ts, line FROM job_log WHERE job_id=? AND id>? ORDER BY id",
+                                  (job_id, after))]
+
+
+def inputs(job_id: int) -> list[dict]:
+    return [dict(r) for r in db.q("SELECT * FROM files WHERE job_id=? ORDER BY id", (job_id,))]
+
+
+# ---------------------------------------------------------------- workers
+
+def touch_worker(name: str, kind: str, info: dict | None = None, current_job: int | None = None) -> None:
+    db.ex("INSERT INTO workers(name, kind, last_seen, current_job, info) VALUES(?,?,?,?,?) "
+          "ON CONFLICT(name) DO UPDATE SET kind=excluded.kind, last_seen=excluded.last_seen, "
+          "current_job=excluded.current_job, info=COALESCE(excluded.info, workers.info)",
+          (name, kind, db.now(), current_job, db.dumps(info) if info else None))
+
+
+def workers() -> list[dict]:
+    out = []
+    for r in db.q("SELECT * FROM workers ORDER BY kind, name"):
+        d = dict(r)
+        d["info"] = db.loads(d["info"], {})
+        d["online"] = db.now() - d["last_seen"] < REMOTE_ONLINE_SECONDS
+        out.append(d)
+    return out
+
+
+def remote_online() -> bool:
+    return db.q1("SELECT 1 FROM workers WHERE kind='remote' AND last_seen>?",
+                 (db.now() - REMOTE_ONLINE_SECONDS,)) is not None
+
+
+# ---------------------------------------------------------------- claim / lifecycle
+
+def _eligible(job, worker_kind: str, remote_up: bool, grace: int) -> bool:
+    prefer = job["prefer"]
+    if worker_kind == "remote":
+        return prefer != "local"
+    # built-in worker
+    if prefer != "remote":
+        return True
+    return (not remote_up) or (db.now() - job["created"] > grace)
+
+
+def claim(worker: str, worker_kind: str) -> dict | None:
+    """Atomically take the next eligible job and build its spec."""
+    remote_up = remote_online()
+    grace = int(settings.get("remote_grace_seconds") or 30)
+    job = None
+    with db.tx() as c:
+        rows = c.execute("SELECT * FROM jobs WHERE status='queued' AND cancel=0 ORDER BY id LIMIT 100").fetchall()
+        for r in rows:
+            if _eligible(r, worker_kind, remote_up, grace):
+                c.execute("UPDATE jobs SET status='running', worker=?, attempts=attempts+1, started=?, "
+                          "heartbeat=?, progress=0, message='starting' WHERE id=?",
+                          (worker, db.now(), db.now(), r["id"]))
+                job = _row(c.execute("SELECT * FROM jobs WHERE id=?", (r["id"],)).fetchone())
+                break
+    touch_worker(worker, worker_kind, current_job=job["id"] if job else None)
+    if not job:
+        return None
+    log_line(job["id"], f"claimed by {worker} ({worker_kind}), attempt {job['attempts']}")
+    from . import specs  # late import: specs pulls in audible
+    try:
+        spec = specs.build(job)
+    except Exception as e:  # noqa: BLE001 - surface any prep failure on the job
+        log.exception("spec build failed for job %s", job["id"])
+        fail(job["id"], f"preparation failed: {e}", retry=False)
+        return None
+    return {"job": {k: job[k] for k in ("id", "kind", "title", "asin", "attempts")}, "spec": spec}
+
+
+def heartbeat(job_id: int, worker: str, progress: float | None = None,
+              message: str | None = None) -> dict:
+    db.ex("UPDATE jobs SET heartbeat=?, progress=COALESCE(?, progress), message=COALESCE(?, message) "
+          "WHERE id=? AND status='running'", (db.now(), progress, message, job_id))
+    r = db.q1("SELECT cancel, status FROM jobs WHERE id=?", (job_id,))
+    return {"cancel": bool(r and (r["cancel"] or r["status"] != "running"))}
+
+
+def complete(job_id: int, result: dict) -> None:
+    job = get(job_id)
+    if not job or job["status"] != "running":
+        return
+    db.ex("UPDATE jobs SET status='done', progress=1, message='done', finished=?, result=? WHERE id=?",
+          (db.now(), db.dumps(result), job_id))
+    outputs = result.get("outputs", [])
+    key = result.get("backup_key") or job.get("asin") or str(job_id)
+    db.ex("INSERT INTO backups(kind, key, title, outputs, job_id, created) VALUES(?,?,?,?,?,?)",
+          (result.get("backup_kind", job["kind"]), key, result.get("title") or job["title"],
+           db.dumps(outputs), job_id, db.now()))
+    for sha in result.get("input_sha256", []):
+        db.ex("INSERT INTO backups(kind, key, title, outputs, job_id, created) VALUES('sha256',?,?,?,?,?)",
+              (sha, result.get("title") or job["title"], db.dumps(outputs), job_id, db.now()))
+    if job["kind"] == "audible" and job["account_id"]:
+        parent = job["payload"].get("parent_asin") or job["asin"]
+        if job["payload"].get("parent_asin") and db.q1(
+                "SELECT 1 FROM jobs WHERE account_id=? AND asin=? AND status!='done' AND id!=?",
+                (job["account_id"], parent, job_id)):
+            parent = None  # other parts of this multi-part book are still outstanding
+    if job["kind"] == "audible" and job["account_id"] and parent:
+        db.ex("UPDATE library SET backed_up_at=?, backup_path=? WHERE account_id=? AND asin=?",
+              (db.now(), outputs[0] if outputs else None, job["account_id"], parent))
+    if result.get("title") and result["title"] != job["title"]:
+        db.ex("UPDATE jobs SET title=? WHERE id=?", (result["title"], job_id))
+    log_line(job_id, "completed: " + ", ".join(outputs))
+    from . import notify
+    notify.job_finished(job_id, True)
+
+
+def fail(job_id: int, message: str, retry: bool = False) -> None:
+    job = get(job_id)
+    if not job:
+        return
+    log_line(job_id, f"failed: {message}")
+    if retry and job["attempts"] < MAX_ATTEMPTS and not job["cancel"]:
+        db.ex("UPDATE jobs SET status='queued', worker=NULL, message=? WHERE id=?",
+              (f"retrying after: {message}", job_id))
+        return
+    status = "canceled" if job["cancel"] else "failed"
+    db.ex("UPDATE jobs SET status=?, message=?, finished=? WHERE id=?",
+          (status, message[:1000], db.now(), job_id))
+    if status == "failed":
+        from . import notify
+        notify.job_finished(job_id, False)
+
+
+def cancel(job_id: int) -> None:
+    db.ex("UPDATE jobs SET cancel=1 WHERE id=?", (job_id,))
+    db.ex("UPDATE jobs SET status='canceled', finished=?, message='canceled' WHERE id=? AND status='queued'",
+          (db.now(), job_id))
+
+
+def retry(job_id: int) -> None:
+    db.ex("UPDATE jobs SET status='queued', cancel=0, attempts=0, worker=NULL, progress=0, "
+          "message='requeued', finished=NULL WHERE id=? AND status IN ('failed','canceled','done')",
+          (job_id,))
+
+
+def set_prefer(job_id: int, prefer: str) -> None:
+    if prefer in ("any", "local", "remote"):
+        db.ex("UPDATE jobs SET prefer=? WHERE id=? AND status='queued'", (prefer, job_id))
+
+
+def clear_finished() -> None:
+    """Remove done/canceled jobs, their logs, and their uploaded input files."""
+    from pathlib import Path
+    from .config import CONFIG
+    ids = [r["id"] for r in db.q("SELECT id FROM jobs WHERE status IN ('done','canceled')")]
+    for i in ids:
+        for f in db.q("SELECT path FROM files WHERE job_id=?", (i,)):
+            p = Path(f["path"])
+            if CONFIG.uploads_dir in p.parents:
+                p.unlink(missing_ok=True)
+                try:
+                    p.parent.rmdir()
+                except OSError:
+                    pass
+        db.ex("DELETE FROM files WHERE job_id=?", (i,))
+        db.ex("DELETE FROM job_log WHERE job_id=?", (i,))
+        db.ex("DELETE FROM jobs WHERE id=?", (i,))
+
+
+def requeue_stale() -> int:
+    """Jobs whose worker stopped heart-beating (desktop slept, container restarted)."""
+    n = 0
+    for r in db.q("SELECT id FROM jobs WHERE status='running' AND heartbeat<?",
+                  (db.now() - STALE_SECONDS,)):
+        fail(r["id"], "worker stopped responding", retry=True)
+        n += 1
+    return n
+
+
+def reset_local_running(worker_prefix: str) -> None:
+    """On server start, jobs owned by the previous built-in worker are orphaned."""
+    for r in db.q("SELECT id FROM jobs WHERE status='running' AND worker LIKE ?", (worker_prefix + "%",)):
+        fail(r["id"], "server restarted during job", retry=True)
+
+
+def counts() -> dict[str, int]:
+    return {r["status"]: r["n"] for r in db.q("SELECT status, COUNT(*) n FROM jobs GROUP BY status")}
+
+
+def route_for(kind: str, reencode: bool = False) -> str:
+    if kind == "ebook":
+        return settings.get("route_ebook") or "local"
+    return settings.get("route_audio_reencode" if reencode else "route_audio_copy") or "any"

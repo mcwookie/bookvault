@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Audible accounts</h1>
+{% if accounts %}
+<div class="panel" style="padding:0"><table>
+<thead><tr><th>Name</th><th>Marketplace</th><th>Library</th><th></th></tr></thead><tbody>
+{% for a in accounts %}
+<tr><td>{{ a.name }}</td><td>{{ a.locale }}</td><td>{{ a.n_items }} titles, {{ a.n_backed }} backed up</td>
+<td><button class="link danger" onclick="removeAcc({{ a.id }}, '{{ a.name|e }}')">remove</button></td></tr>
+{% endfor %}</tbody></table></div>
+{% endif %}
+<div class="grid2">
+<div class="panel">
+  <h2>Link an account (sign in through Amazon)</h2>
+  <p class="small muted">BookVault never sees your password. You sign in on Amazon's own page, then paste back the address Amazon sends you to. This registers BookVault as a device on your Audible account (you can remove it later).</p>
+  <div id="step1">
+    <label>Name for this account</label><input type="text" id="name" placeholder="e.g. brian">
+    <label>Marketplace</label>
+    <select id="locale">{% for k, v in locales.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+    <p><label class="inline"><input type="checkbox" id="with_username"> Old Audible-only username (pre-Amazon accounts)</label></p>
+    <p><button class="primary" onclick="startLogin()">Start sign-in</button></p>
+  </div>
+  <div id="step2" class="hidden">
+    <ol class="steps">
+      <li><a id="loginurl" target="_blank" rel="noopener" class="btn primary">Open Amazon sign-in ↗</a></li>
+      <li>Sign in (including any 2-step verification or puzzle).</li>
+      <li>Amazon ends on a <b>“page not found”</b> page. That's expected. Copy the <b>full address</b> from the address bar.</li>
+      <li>Paste it here:</li>
+    </ol>
+    <input type="url" id="redirect" placeholder="https://www.amazon.com/ap/maplanding?...openid.oa2.authorization_code=...">
+    <p><button class="primary" onclick="submitLogin()">Finish linking</button></p>
+  </div>
+  <div id="loginmsg"></div>
+</div>
+<div class="panel">
+  <h2>Or import an audible-cli auth file</h2>
+  <p class="small muted">If you already use audible-cli, import its auth file (e.g. <code>~/.audible/audible.json</code>). It already has a device registration, so no new sign-in is needed.</p>
+  <form id="importform" onsubmit="importAuth(event)">
+    <label>Name</label><input type="text" name="name" required>
+    <label>Auth file</label><input type="file" name="file" required>
+    <label>Password (only if the file is encrypted)</label><input type="password" name="password">
+    <p><button class="primary" type="submit">Import</button></p>
+  </form>
+  <div id="importmsg"></div>
+</div>
+</div>
+<script>
+let SID = null;
+function msg(id, html, cls = "ok") { document.getElementById(id).innerHTML = `<div class="msg ${cls}">${html}</div>`; }
+async function startLogin() {
+  const name = document.getElementById("name").value.trim();
+  if (!name) return msg("loginmsg", "Enter a name first.", "err");
+  try {
+    let s = await api("/api/accounts/login", { body: { name, locale: document.getElementById("locale").value,
+                                                        with_username: document.getElementById("with_username").checked } });
+    SID = s.id;
+    for (let i = 0; !s.url && s.status !== "error" && i < 20; i++) { await new Promise(r => setTimeout(r, 300)); s = await api("/api/accounts/login/" + SID); }
+    if (s.status === "error") return msg("loginmsg", esc(s.error), "err");
+    document.getElementById("loginurl").href = s.url;
+    document.getElementById("step1").classList.add("hidden");
+    document.getElementById("step2").classList.remove("hidden");
+  } catch (e) { msg("loginmsg", esc(e.message), "err"); }
+}
+async function submitLogin() {
+  try {
+    await api("/api/accounts/login/" + SID, { body: { redirect_url: document.getElementById("redirect").value } });
+    msg("loginmsg", "Registering device…");
+    let s;
+    for (let i = 0; i < 60; i++) {
+      s = await api("/api/accounts/login/" + SID);
+      if (s.status === "done" || s.status === "error") break;
+      await new Promise(r => setTimeout(r, 1000));
+    }
+    if (s.status === "done") { msg("loginmsg", `Linked! <a href="/library?account=${s.account_id}">Open the library and sync →</a>`); }
+    else msg("loginmsg", esc(s.error || "Timed out"), "err");
+  } catch (e) { msg("loginmsg", esc(e.message), "err"); }
+}
+async function importAuth(ev) {
+  ev.preventDefault();
+  try { const r = await api("/api/accounts/import", { body: new FormData(ev.target) });
+        msg("importmsg", `Imported. <a href="/library?account=${r.account_id}">Open the library and sync →</a>`); }
+  catch (e) { msg("importmsg", esc(e.message), "err"); }
+}
+async function removeAcc(id, name) {
+  if (!confirm(`Remove ${name} from BookVault? Backed-up files are kept.`)) return;
+  const dereg = confirm("Also deregister BookVault's device from your Audible account?\n\nOK = deregister (recommended if you won't re-add it)\nCancel = keep the device registration");
+  await api(`/api/accounts/${id}/delete`, { body: { deregister: dereg } });
+  location.reload();
+}
+</script>
+{% endblock %}

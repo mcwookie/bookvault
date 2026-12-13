@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BookVault · sign in</title><link rel="stylesheet" href="/static/app.css?v={{ version }}"></head>
+<body><main style="max-width:380px;margin-top:12vh">
+<div class="panel"><h1>📚 BookVault</h1>
+{% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+<form method="post" action="/login"><label for="pw">Password</label>
+<input id="pw" type="password" name="password" autofocus>
+<p><button class="primary" type="submit">Sign in</button></p></form></div>
+</main></body></html>

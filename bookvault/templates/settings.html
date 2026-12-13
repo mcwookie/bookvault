@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Settings</h1>
+{% if msg %}<div class="msg ok">{{ msg }}</div>{% endif %}
+<form method="post" action="/settings">
+<div class="grid2">
+<div class="panel">
+  <h2>Audiobooks</h2>
+  <label>File extension</label>
+  <select name="audio_ext">
+    <option value="mp4" {{ 'selected' if s.audio_ext=='mp4' }}>.mp4</option>
+    <option value="m4b" {{ 'selected' if s.audio_ext=='m4b' }}>.m4b (audiobook players recognise it)</option>
+  </select>
+  <p><label class="inline"><input type="checkbox" name="audio_reencode" {{ 'checked' if s.audio_reencode }}> Re-encode audio to AAC by default</label>
+  <span class="small muted">Off = lossless stream copy (fast). On = what audible-convert.sh did: slower, slight quality loss, fixes some picky players.</span></p>
+  <label>Re-encode bitrate</label><input type="text" name="audio_bitrate" value="{{ s.audio_bitrate }}">
+  <p><label class="inline"><input type="checkbox" name="audio_sidecars" {{ 'checked' if s.audio_sidecars }}> Write cover.jpg, metadata.json, desc.txt, reader.txt (Audiobookshelf)</label></p>
+  <p><label class="inline"><input type="checkbox" name="audio_keep_original" {{ 'checked' if s.audio_keep_original }}> Also keep the encrypted original + key (to <code>originals/audible/</code>)</label></p>
+  <label>Folder template</label><input type="text" name="audio_template" value="{{ s.audio_template }}">
+  <p class="small muted">Fields: <code>{author}</code> <code>{authors}</code> <code>{title}</code> <code>{series}</code> <code>{series_seq}</code> <code>{series_seq_prefix}</code> <code>{narrator}</code> <code>{year}</code> <code>{asin}</code>. Empty folders (e.g. no series) are skipped.</p>
+  <label>Activation bytes for .aax uploads (optional)</label><input type="text" name="activation_bytes" value="{{ s.activation_bytes }}" placeholder="only needed with no linked account">
+</div>
+<div class="panel">
+  <h2>Ebooks</h2>
+  <p><label class="inline"><input type="checkbox" name="ebook_keep_original" {{ 'checked' if s.ebook_keep_original }}> Also keep the DRM-free original format (AZW3/KFX-ZIP/MOBI) next to the EPUB</label>
+  <span class="small muted">Recommended for fixed-layout books and comics, where EPUB conversion can lose layout.</span></p>
+  <label>Folder template</label><input type="text" name="ebook_template" value="{{ s.ebook_template }}">
+  <h2 style="margin-top:24px">Automation</h2>
+  <p><label class="inline"><input type="checkbox" name="nightly_sync" {{ 'checked' if s.nightly_sync }}> Sync Audible libraries nightly at</label>
+  <input type="time" name="nightly_sync_time" value="{{ s.nightly_sync_time }}" style="width:auto"></p>
+  <p><label class="inline"><input type="checkbox" name="nightly_auto_download" {{ 'checked' if s.nightly_auto_download }}> Automatically back up new purchases after the nightly sync</label></p>
+  <p><label class="inline"><input type="checkbox" name="skip_plus_catalog" {{ 'checked' if s.skip_plus_catalog }}> Skip Plus catalog titles (you don't own them) when auto-backing up and in “not backed up”</label></p>
+  <p><label class="inline"><input type="checkbox" name="watch_folder" {{ 'checked' if s.watch_folder }}> Process files dropped in the watch folder</label></p>
+</div>
+<div class="panel">
+  <h2>Workers</h2>
+  {% if not remote_enabled %}<p class="small" style="color:var(--warn)">Remote workers are disabled until <code>BV_WORKER_TOKEN</code> is set on the server. Until then, everything runs here.</p>{% endif %}
+  {% set opts = {'any':'Any worker (first free)','local':'This server only','remote':'Prefer remote worker'} %}
+  {% for key, label in [('route_audio_copy','Audiobooks, lossless copy'),('route_audio_reencode','Audiobooks, re-encode'),('route_ebook','Ebooks')] %}
+  <label>{{ label }}</label>
+  <select name="{{ key }}">{% for v, t in opts.items() %}<option value="{{ v }}" {{ 'selected' if s[key]==v }}>{{ t }}</option>{% endfor %}</select>
+  {% endfor %}
+  <label>Fallback: built-in worker takes “prefer remote” jobs after waiting (seconds)</label>
+  <input type="number" name="remote_grace_seconds" value="{{ s.remote_grace_seconds }}" min="0">
+  <p class="small muted">If no remote worker is online, the built-in worker takes these jobs immediately.</p>
+</div>
+<div class="panel">
+  <h2>Notifications</h2>
+  <label>Discord webhook URL</label><input type="url" name="discord_webhook" value="{{ s.discord_webhook }}" placeholder="https://discord.com/api/webhooks/…">
+  <p><label class="inline"><input type="checkbox" name="notify_success" {{ 'checked' if s.notify_success }}> Notify on success</label></p>
+  <p><label class="inline"><input type="checkbox" name="notify_failure" {{ 'checked' if s.notify_failure }}> Notify on failure</label></p>
+</div>
+</div>
+<p><button class="primary" type="submit">Save settings</button></p>
+</form>
+{% endblock %}

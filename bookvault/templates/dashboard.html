@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Dashboard</h1>
+<div class="stats" id="stats">
+  {% for s in ['queued','running','done','failed'] %}
+  <div class="stat"><b id="c-{{ s }}">{{ counts.get(s, 0) }}</b><span>{{ s }}</span></div>
+  {% endfor %}
+</div>
+<div class="grid2" style="margin-top:18px">
+  <div class="panel">
+    <h2>Running now</h2>
+    <div id="running" class="muted small">Nothing running.</div>
+  </div>
+  <div class="panel">
+    <h2>Workers</h2>
+    <table><tbody id="workers"></tbody></table>
+    <p class="small muted">{% if remote_enabled %}Remote workers are enabled. Start one with the <code>worker</code> compose file (see README).{% else %}Remote workers are off. Set <code>BV_WORKER_TOKEN</code> on the server to allow them.{% endif %}</p>
+  </div>
+</div>
+<div class="panel">
+  <h2>Audible accounts</h2>
+  {% if not accounts %}<p class="muted">No Audible account linked yet. <a href="/accounts">Link one</a> to browse and back up your library.</p>{% endif %}
+  <table>
+  {% for a in accounts %}
+    <tr><td><a href="/library?account={{ a.id }}">{{ a.name }}</a> <span class="muted small">({{ a.locale }})</span></td>
+        <td>{{ a.n_backed }} / {{ a.n_items }} backed up</td>
+        <td class="small muted">{% if a.sync_error %}<span style="color:var(--bad)">sync error: {{ a.sync_error }}</span>{% elif a.last_sync %}synced <span data-ts="{{ a.last_sync }}"></span>{% else %}never synced{% endif %}</td></tr>
+  {% endfor %}
+  </table>
+</div>
+<script>
+document.querySelectorAll("[data-ts]").forEach(e => e.textContent = ago(+e.dataset.ts));
+poll(async () => {
+  const s = await api("/api/status");
+  for (const k of ["queued","running","done","failed"]) document.getElementById("c-" + k).textContent = s.counts[k] || 0;
+  document.getElementById("running").innerHTML = s.running.length ? s.running.map(j => `
+    <div style="margin-bottom:12px"><a href="/jobs/${j.id}">${esc(j.title)}</a>
+    <div class="bar"><i style="width:${Math.round(j.progress*100)}%"></i></div>
+    <div class="small muted">${esc(j.message||"")} · ${esc(j.worker||"")}</div></div>`).join("") : "Nothing running.";
+  document.getElementById("workers").innerHTML = s.workers.length ? s.workers.map(w => `<tr>
+    <td>${esc(w.name)}<div class="small muted">${esc(w.kind)}${w.info && w.info.cpus ? " · " + w.info.cpus + " CPUs" : ""}</div></td>
+    <td><span class="badge ${w.online ? "online" : "offline"}">${w.online ? "online" : "offline"}</span></td>
+    <td class="small muted">${w.current_job ? "job #" + w.current_job : "idle"} · seen ${ago(w.last_seen)}</td></tr>`).join("")
+    : `<tr><td class="muted">No workers have checked in yet.</td></tr>`;
+}, 3000);
+</script>
+{% endblock %}

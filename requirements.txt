@@ -1,0 +1,8 @@
+fastapi>=0.115,<1
+uvicorn[standard]>=0.32
+jinja2>=3.1,<4
+python-multipart>=0.0.18
+itsdangerous>=2.2,<3
+httpx>=0.28,<1
+audible==0.13.1
+pycryptodome>=3.20,<4

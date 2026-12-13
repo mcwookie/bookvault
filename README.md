@@ -1,0 +1,126 @@
+# BookVault
+
+A self-hosted web app for backing up ebooks and audiobooks you've **bought**: it removes the DRM and saves standard files.
+
+- **Ebooks** (Kindle, Kobo, Adobe ADEPT, LCP) → EPUB, using Calibre with the DeDRM and KFX Input plugins (Kobo kepubs are decrypted directly).
+- **Audiobooks** (Audible AAX/AAXC) → MP4/M4B with chapters, cover and tags. This is a Python port of `audible-convert.sh`.
+
+Everything runs in one Docker image. The server runs the web UI, the job queue and a built-in worker. A faster machine can run the same image as a **remote worker** that pulls jobs from the server.
+
+> For personal backups of content you own. Keep the instance private: LAN only, a password, or behind Cloudflare Access. `/config` holds your Audible device credentials and ebook keys.
+
+## Features
+
+- **Audible library browser**: link an account through Amazon's own sign-in page (BookVault never sees your password), sync the library, and filter by *not backed up*, *backed up* or *Plus catalog*. Select titles and back them up.
+- **Multi-part titles** are split into one job per part. Plus-catalog titles are flagged and skipped by auto-backup.
+- **File uploads**: `.aaxc` + `.voucher` (audible-cli/Libation), `.aax` (uses your account's activation bytes), Kindle files (`.azw`/`.azw3`/`.kfx`, or a zipped Kindle for PC book folder), Kobo kepubs, Adobe EPUB/PDF. Files are grouped into books automatically.
+- **Lossless by default**: audio is stream-copied (fast, no quality loss). Re-encoding to AAC (what `audible-convert.sh` did) is a per-job or default option.
+- **Output layout for Audiobookshelf**: `audiobooks/Author/Series/01 - Title/Title.m4b`, plus `cover.jpg`, `metadata.json`, `desc.txt` and `reader.txt`. Ebooks go to `ebooks/Author/Title.epub`. Both templates are configurable.
+- **Optional extras**: keep the encrypted Audible original plus its key, and/or the DRM-free AZW3/KFX next to the EPUB (useful for fixed-layout books).
+- **Nightly library sync**, optionally backing up new purchases automatically.
+- **Watch folder**: files dropped into `/watch` are processed automatically.
+- **Duplicate detection** by ASIN and file hash. Re-running a backup has to be done on purpose.
+- **Job queue** with live progress, per-job logs, cancel/retry, stale-job recovery and Discord notifications.
+- **Remote workers** with routing per job type and automatic fallback to the built-in worker.
+
+## Quick start (server)
+
+```bash
+cp example.env .env           # set BV_PASSWORD; set BV_WORKER_TOKEN if you'll use remote workers
+vi .env
+docker compose up -d --build  # UI on http://<host>:8095
+```
+
+Volumes (all overridable in `.env`):
+
+| Path | What |
+|---|---|
+| `/config` | SQLite DB, Audible auth files, ebook keys. **Secrets**: include in backups, never in git. |
+| `/data` | uploaded files waiting to be processed |
+| `/watch` | drop folder |
+| `/output` | finished books. Point `BV_OUTPUT_PATH` at the NAS share. |
+| `/work` | scratch space |
+
+The container runs as uid 1000. If your output share needs a different owner, add `user: "UID:GID"` to the compose service.
+
+## Remote worker (e.g. linuxdesktop2)
+
+1. On the server, set `BV_WORKER_TOKEN` in `.env` and restart.
+2. On the worker machine, create `worker.env`:
+
+   ```bash
+   BV_SERVER=http://<server-ip>:8095
+   BV_WORKER_TOKEN=<same token>
+   BV_WORKER_NAME=linuxdesktop2
+   BV_CONCURRENCY=2
+   # optional: write results straight to the same NAS share instead of uploading them
+   # BV_WORKER_OUTPUT_DIR=/output
+   # BV_OUTPUT_PATH=/mnt/nas/books
+   ```
+
+3. Start it:
+
+   ```bash
+   docker compose -f docker-compose.worker.yml --env-file worker.env up -d --build
+   ```
+
+The worker connects out to the server, so it needs no open ports. It never sees your Audible credentials: the server requests each licence and hands the worker only that title's download URL and content key.
+
+**Routing** (Settings → Workers), per job type: *any worker*, *this server only*, or *prefer remote*. A "prefer remote" job falls back to the built-in worker straight away if no remote worker is online, or once it has waited longer than the grace period (default 30 s). A job whose worker stops sending heartbeats (desktop asleep, container restarted) goes back into the queue after 5 minutes, up to 3 attempts.
+
+## Linking Audible
+
+**Accounts → Link an account**:
+1. Open the Amazon sign-in link and sign in in your own browser.
+2. Amazon ends on a "page not found" page. Copy that page's full URL and paste it back into BookVault.
+
+This registers BookVault as a device on your Audible account. Removing the account can optionally deregister that device.
+
+If you already use audible-cli, you can **import its auth file** (`~/.audible/audible.json`) instead.
+
+## Ebook keys
+
+Keys come from your own devices, extracted with DeDRM's scripts, and are uploaded on the **Ebook keys** page.
+
+| Store | What to provide |
+|---|---|
+| Kindle for PC/Mac | `kindlekey.k4i` from DeDRM's `kindlekey.py`, run on the machine with Kindle for PC. Newer Kindle for PC versions use DRM that DeDRM can't remove; use an older version kept from auto-updating. |
+| E-ink Kindle | The device serial number (older firmware only). Amazon removed "Download & Transfer via USB" in Feb 2025. |
+| Kobo desktop | `Kobo.sqlite`, plus the MAC address of the PC running Kobo desktop. Upload the files from its `kepub` folder. |
+| Kobo e-reader | `.kobo/KoboReader.sqlite`, plus the device serial. |
+| Adobe (ADE) | `adobekey.der` from DeDRM's `adobekey.py`. |
+
+If a book still has DRM after import, the job fails with a "no matching key" message rather than saving a locked file.
+
+## Development
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt pytest
+.venv/bin/python -m pytest -q   # the calibre test is skipped outside the image
+# full suite inside the image:
+docker build -t bookvault:dev .
+docker run --rm -u 0 -v "$PWD/tests:/app/tests:ro" --entrypoint sh bookvault:dev \
+  -c 'pip install -q pytest && cd /app && python -m pytest -q -p no:cacheprovider tests'
+```
+
+Layout:
+- `bookvault/web.py`: UI and APIs
+- `jobs.py`: queue, claiming and routing
+- `specs.py`: builds each job's spec at claim time
+- `audible_svc.py`: login, library sync, licences
+- `intake.py`: uploads and library selections → jobs
+- `scheduler.py`: nightly sync, watch folder, stale-job reaper
+- `worker/`: `runner.py` (local and remote worker loop), `audio.py`, `ebook.py`, `kobo.py`
+
+Pinned components (Dockerfile build args):
+- Calibre `9.20.0`
+- DeDRM, from noDRM master at commit `7379b45` (its last tagged release predates current Calibre)
+- KFX Input, latest from the Calibre plugin index
+- `audible==0.13.1`
+
+## Known limits
+
+- **Kindle** works only with files you can still obtain; see the keys table above.
+- **Audible titles delivered only with Widevine DRM** (some Dolby Atmos/spatial editions) aren't supported; those jobs fail with a clear message.
+- **ACSM files** (Adobe fulfilment tokens) aren't fulfilled. Open them in Adobe Digital Editions (or its successor) first, then upload the resulting EPUB/PDF along with your Adobe key.
+- **Kindle KFX and Kobo** paths have only been tested with synthetic data. Real-world keys haven't been exercised yet.

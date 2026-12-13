@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Upload files</h1>
+<div class="grid2">
+<div class="panel">
+  <h2>Drop audiobooks or ebooks</h2>
+  <div class="drop" id="drop">
+    <p><b>Drag files here</b> or <label class="inline" style="display:inline"><a href="#" onclick="document.getElementById('files').click();return false">choose files</a></label></p>
+    <p class="small">You can mix several books in one upload; files are grouped into books automatically.</p>
+    <input type="file" id="files" multiple class="hidden">
+  </div>
+  <div id="picked" class="small" style="margin-top:10px"></div>
+  <div class="row" style="margin-top:12px">
+    <label class="inline">Audio:
+      <select id="reencode"><option value="default">Use default from Settings</option><option value="no">Lossless copy</option><option value="yes">Re-encode to AAC</option></select></label>
+    {% if accounts|length > 1 %}<label class="inline">Account for .aax:
+      <select id="account"><option value="">first linked</option>{% for a in accounts %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}</select></label>{% endif %}
+    <label class="inline"><input type="checkbox" id="force"> Process again even if already backed up</label>
+  </div>
+  <p><button class="primary" id="go" onclick="upload()" disabled>Upload and convert</button></p>
+  <div class="bar hidden" id="upbar"><i style="width:0"></i></div>
+  <div id="result"></div>
+</div>
+<div class="panel small">
+  <h2>What to upload</h2>
+  <p><b>Audible</b></p>
+  <ul class="steps">
+    <li><code>.aaxc</code> plus its matching <code>.voucher</code> (and optional <code>-chapters.json</code>) from audible-cli or Libation.</li>
+    <li><code>.aax</code>: decrypted with your account's activation bytes{% if not accounts %} (link an account, or enter them in Settings){% endif %}.</li>
+  </ul>
+  <p><b>Kindle</b>{% if not key_files.kindle and not lists.kindle_serials %} <span style="color:var(--warn)">: no Kindle key yet, <a href="/keys">add one</a></span>{% endif %}</p>
+  <ul class="steps">
+    <li>Kindle for PC/Mac: upload all files in the book's folder (<code>B0…_EBOK.azw</code>, <code>.azw.res</code>, <code>.md</code>, …) or a <code>.zip</code> of the folder.</li>
+    <li>E-ink Kindle: the <code>.azw3</code>/<code>.azw</code>/<code>.kfx</code> files copied over USB.</li>
+  </ul>
+  <p><b>Kobo</b>{% if not has_kobo %} <span style="color:var(--warn)">: upload Kobo.sqlite on <a href="/keys">Ebook keys</a> first</span>{% endif %}</p>
+  <ul class="steps"><li>Files from the Kobo desktop <code>kepub</code> folder (UUID names, no extension), or <code>.kepub</code> files from an e-reader.</li></ul>
+  <p><b>Other</b>: Adobe-protected <code>.epub</code>/<code>.pdf</code> (needs your Adobe key), LCP, DRM-free <code>.mobi</code>/<code>.azw3</code>.</p>
+  <p class="muted">Or drop files into the watch folder on the server; they are picked up automatically.</p>
+</div>
+</div>
+<script>
+const input = document.getElementById("files"), drop = document.getElementById("drop");
+let picked = [];
+function show() {
+  document.getElementById("picked").innerHTML = picked.map(f => `${esc(f.name)} <span class="muted">(${(f.size/1048576).toFixed(1)} MB)</span>`).join("<br>");
+  document.getElementById("go").disabled = !picked.length;
+}
+input.onchange = () => { picked = [...input.files]; show(); };
+["dragenter","dragover"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add("over"); }));
+["dragleave","drop"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", ev => { picked = [...ev.dataTransfer.files]; show(); });
+function upload() {
+  const fd = new FormData();
+  picked.forEach(f => fd.append("files", f, f.name));
+  fd.append("reencode", document.getElementById("reencode").value);
+  fd.append("force", document.getElementById("force").checked ? "1" : "");
+  const acc = document.getElementById("account"); if (acc) fd.append("account_id", acc.value);
+  const xhr = new XMLHttpRequest(), bar = document.getElementById("upbar");
+  bar.classList.remove("hidden"); document.getElementById("go").disabled = true;
+  xhr.upload.onprogress = e => { if (e.lengthComputable) bar.firstElementChild.style.width = (100 * e.loaded / e.total) + "%"; };
+  xhr.onload = () => {
+    bar.classList.add("hidden");
+    let r; try { r = JSON.parse(xhr.responseText); } catch (e) { r = { detail: xhr.statusText }; }
+    const out = document.getElementById("result");
+    if (xhr.status !== 200) { out.innerHTML = `<div class="msg err">${esc(r.detail || "upload failed")}</div>`; return; }
+    let html = `<div class="msg ok">Created ${r.created.length} job(s). <a href="/jobs">View jobs →</a></div>`;
+    if (r.skipped.length) html += `<div class="msg">Skipped: ${r.skipped.map(s => esc(s.file + ": " + s.reason)).join("<br>")}</div>`;
+    if (r.ignored.length) html += `<div class="msg err">Ignored: ${r.ignored.map(s => esc(s.file + ": " + s.reason)).join("<br>")}</div>`;
+    out.innerHTML = html; picked = []; show(); input.value = "";
+  };
+  xhr.onerror = () => { bar.classList.add("hidden"); document.getElementById("result").innerHTML = `<div class="msg err">Upload failed</div>`; show(); };
+  xhr.open("POST", "/api/upload"); xhr.send(fd);
+}
+</script>
+{% endblock %}

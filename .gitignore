@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+*.env
+!example.env
+config/
+data/
+output/
+watch/
+work/

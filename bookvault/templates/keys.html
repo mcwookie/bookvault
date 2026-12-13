@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Ebook keys</h1>
+{% if msg %}<div class="msg ok">{{ msg }}</div>{% endif %}
+{% if err %}<div class="msg err">{{ err }}</div>{% endif %}
+<p class="muted small">Keys are extracted on the device that holds your books, using DeDRM's own scripts, then uploaded here. They are stored in <code>/config/keys</code> and sent only to your own workers.</p>
+<div class="grid2">
+<div class="panel">
+  <h2>Kindle for PC / Mac key (.k4i)</h2>
+  <p class="small muted">On the Windows/Mac machine running Kindle for PC (an older version that DeDRM supports), run DeDRM's <code>kindlekey.py</code> to produce <code>kindlekey.k4i</code>.</p>
+  {% for k in files.kindle %}<div class="row small"><code>{{ k }}</code>
+    <form method="post" action="/keys/delete"><input type="hidden" name="kind" value="kindle"><input type="hidden" name="name" value="{{ k }}"><button class="link danger">delete</button></form></div>{% endfor %}
+  <form method="post" action="/keys/upload" enctype="multipart/form-data">
+    <input type="hidden" name="kind" value="kindle">
+    <label>Name</label><input type="text" name="name" placeholder="e.g. windows-vm">
+    <label>.k4i file</label><input type="file" name="file" accept=".k4i,.json" required>
+    <p><button class="primary">Add Kindle key</button></p>
+  </form>
+</div>
+<div class="panel">
+  <h2>Adobe / ADE key (.der)</h2>
+  <p class="small muted">For Adobe-protected EPUB/PDF (some Kobo, Google Play, library purchases). Extract with DeDRM's <code>adobekey.py</code> on the computer where Adobe Digital Editions is authorised.</p>
+  {% for k in files.adobe %}<div class="row small"><code>{{ k }}</code>
+    <form method="post" action="/keys/delete"><input type="hidden" name="kind" value="adobe"><input type="hidden" name="name" value="{{ k }}"><button class="link danger">delete</button></form></div>{% endfor %}
+  <form method="post" action="/keys/upload" enctype="multipart/form-data">
+    <input type="hidden" name="kind" value="adobe">
+    <label>Name</label><input type="text" name="name" placeholder="e.g. ade-laptop">
+    <label>.der file</label><input type="file" name="file" accept=".der" required>
+    <p><button class="primary">Add Adobe key</button></p>
+  </form>
+</div>
+<div class="panel">
+  <h2>Kobo database</h2>
+  <p class="small muted">Kobo desktop: <code>%LOCALAPPDATA%\Kobo\Kobo Desktop Edition\Kobo.sqlite</code> (Windows) or <code>~/Library/Application Support/Kobo/Kobo Desktop Edition/Kobo.sqlite</code> (Mac). E-reader: <code>.kobo/KoboReader.sqlite</code>. Re-upload after buying new books.</p>
+  {% if kobo %}<div class="row small">✓ database uploaded
+    <form method="post" action="/keys/delete"><input type="hidden" name="kind" value="kobo"><button class="link danger">delete</button></form></div>{% endif %}
+  <form method="post" action="/keys/upload" enctype="multipart/form-data">
+    <input type="hidden" name="kind" value="kobo">
+    <label>Kobo.sqlite / KoboReader.sqlite</label><input type="file" name="file" required>
+    <p><button class="primary">Upload database</button></p>
+  </form>
+</div>
+<div class="panel">
+  <h2>Serials, MACs and passphrases</h2>
+  <form method="post" action="/keys/lists">
+    {% for k, label in list_labels.items() %}
+      <label>{{ label }} <span class="muted small">(one per line)</span></label>
+      <textarea name="{{ k }}">{{ lists[k]|join('\n') }}</textarea>
+      {% if k == 'kobo_ids' %}<p class="small muted">For Kobo desktop, the MAC address of that PC's network adapter (Windows: <code>getmac /v</code>), e.g. <code>AA:BB:CC:DD:EE:FF</code>. For an e-reader, its serial number.</p>{% endif %}
+      {% if k == 'kindle_serials' %}<p class="small muted">Found in Settings → Device Info on the Kindle. Only older firmware is supported.</p>{% endif %}
+    {% endfor %}
+    <p><button class="primary">Save</button></p>
+  </form>
+</div>
+</div>
+{% endblock %}

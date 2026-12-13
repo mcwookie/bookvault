@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="row"><h1>Jobs</h1><span class="spacer"></span>
+<button onclick="clearDone()">Clear finished</button></div>
+<div class="panel" style="padding:0">
+<table><thead><tr><th>#</th><th>Title</th><th>Status</th><th>Progress</th><th>Time</th><th></th></tr></thead>
+<tbody id="jobs"><tr><td colspan="6" class="muted">Loading…</td></tr></tbody></table>
+</div>
+<script>
+window.refreshJobs = async () => {
+  const js = await api("/api/jobs");
+  document.getElementById("jobs").innerHTML = js.length ? js.map(jobRow).join("") : `<tr><td colspan="6" class="muted">No jobs yet.</td></tr>`;
+};
+poll(window.refreshJobs, 2500);
+async function clearDone() { await api("/api/jobs-clear", { method: "POST", body: {} }); refreshJobs(); }
+</script>
+{% endblock %}

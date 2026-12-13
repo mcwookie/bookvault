@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Audible library</h1>
+{% if not accounts %}
+<div class="panel"><p>No Audible account linked. <a href="/accounts">Link your account</a> first.</p></div>
+{% else %}
+<form class="row" method="get" action="/library" style="margin-bottom:6px">
+  {% if accounts|length > 1 %}
+  <select name="account" onchange="this.form.submit()">
+    {% for a in accounts %}<option value="{{ a.id }}" {{ 'selected' if a.id == account.id }}>{{ a.name }}</option>{% endfor %}
+  </select>{% else %}<input type="hidden" name="account" value="{{ account.id }}">{% endif %}
+  <input type="text" name="q" value="{{ q }}" placeholder="Search title, author, narrator, series" style="min-width:280px">
+  <select name="show" onchange="this.form.submit()">
+    <option value="all" {{ 'selected' if show=='all' }}>All titles</option>
+    <option value="todo" {{ 'selected' if show=='todo' }}>Not backed up (owned)</option>
+    <option value="done" {{ 'selected' if show=='done' }}>Backed up</option>
+    <option value="plus" {{ 'selected' if show=='plus' }}>Plus catalog</option>
+  </select>
+  <button type="submit">Search</button>
+  <span class="spacer"></span>
+  <span class="small muted">{{ items|length }} shown · last sync <span id="lastsync" data-ts="{{ account.last_sync or '' }}"></span></span>
+  <button type="button" id="syncbtn" onclick="syncLib()">↻ Sync library</button>
+</form>
+{% if account.sync_error %}<div class="msg err">Last sync failed: {{ account.sync_error }}</div>{% endif %}
+<div class="toolbar row">
+  <button type="button" onclick="selectAll(true)">Select all shown</button>
+  <button type="button" onclick="selectAll(false)">Clear</button>
+  <label class="inline"><input type="checkbox" id="reencode"> Re-encode to AAC (slower, for picky players)</label>
+  <span class="spacer"></span>
+  <span id="selcount" class="muted small">0 selected</span>
+  <button class="primary" type="button" id="queuebtn" onclick="queueSel()" disabled>Back up selected</button>
+</div>
+<div id="flash"></div>
+{% if not items %}<div class="panel muted">{% if account.last_sync %}No titles match.{% else %}Library not synced yet. Click <b>Sync library</b>.{% endif %}</div>{% endif %}
+<div class="books">
+{% for it in items %}
+  <div class="book" data-asin="{{ it.asin }}" onclick="toggle(this, event)" title="{{ it.title }}{% if it.subtitle %}: {{ it.subtitle }}{% endif %}&#10;{{ it.authors|join(', ') }}&#10;Narrated by {{ it.narrators|join(', ') }}&#10;ASIN {{ it.asin }}">
+    {% if it.cover_url %}<img loading="lazy" src="{{ it.cover_url }}" alt="">
+    {% else %}<div class="nocover">{{ (it.title or '?')[:1] }}</div>{% endif %}
+    <div class="tags">
+      {% if it.backed_up_at %}<span class="badge done">✓ saved</span>{% endif %}
+      {% if it.asin in active %}<span class="badge running">queued</span>{% endif %}
+      {% if it.is_plus %}<span class="badge">Plus</span>{% endif %}
+      {% if it.children %}<span class="badge">{{ it.children|length }} parts</span>{% endif %}
+    </div>
+    <input type="checkbox" tabindex="-1">
+    <div class="meta"><b>{{ it.title }}</b>
+      <div class="muted">{{ it.authors[:2]|join(', ') }}</div>
+      {% if it.series_title %}<div class="muted small">{{ it.series_title }}{% if it.series_seq %} #{{ it.series_seq }}{% endif %}</div>{% endif %}
+      <div class="muted small">{% if it.runtime_min %}{{ (it.runtime_min / 60)|round(1) }} h{% endif %}</div>
+    </div>
+  </div>
+{% endfor %}
+</div>
+<script>
+const ACCOUNT = {{ account.id }};
+const ls = document.getElementById("lastsync"); ls.textContent = ls.dataset.ts ? ago(+ls.dataset.ts) : "never";
+function update() {
+  const n = document.querySelectorAll(".book.sel").length;
+  document.getElementById("selcount").textContent = n + " selected";
+  document.getElementById("queuebtn").disabled = n === 0;
+}
+function toggle(el, ev) {
+  const cb = el.querySelector("input");
+  if (ev.target !== cb) cb.checked = !cb.checked;
+  el.classList.toggle("sel", cb.checked);
+  update();
+}
+function selectAll(on) {
+  document.querySelectorAll(".book").forEach(b => { b.querySelector("input").checked = on; b.classList.toggle("sel", on); });
+  update();
+}
+function flash(html, cls = "ok") { document.getElementById("flash").innerHTML = `<div class="msg ${cls}">${html}</div>`; }
+async function syncLib() {
+  const b = document.getElementById("syncbtn"); b.disabled = true; b.textContent = "Syncing…";
+  try { const r = await api(`/api/library/${ACCOUNT}/sync`, { method: "POST", body: {} });
+        flash(`Synced ${r.total} titles (${r.new} new).`); setTimeout(() => location.reload(), 800); }
+  catch (e) { flash(esc(e.message), "err"); }
+  finally { b.disabled = false; b.textContent = "↻ Sync library"; }
+}
+async function queueSel() {
+  const asins = [...document.querySelectorAll(".book.sel")].map(b => b.dataset.asin);
+  const reencode = document.getElementById("reencode").checked;
+  try {
+    const r = await api(`/api/library/${ACCOUNT}/queue`, { body: { asins, reencode } });
+    let html = `Queued ${r.created.length} job(s). <a href="/jobs">View jobs →</a>`;
+    if (r.skipped.length) html += `<div class="small">Skipped: ${r.skipped.map(s => esc(s.asin + " (" + s.reason + ")")).join(", ")}</div>`;
+    flash(html);
+    selectAll(false);
+  } catch (e) { flash(esc(e.message), "err"); }
+}
+</script>
+{% endif %}
+{% endblock %}

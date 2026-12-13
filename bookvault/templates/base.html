@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}BookVault{% endblock %}</title>
+<link rel="stylesheet" href="/static/app.css?v={{ version }}">
+<script src="/static/app.js?v={{ version }}"></script>
+</head>
+<body>
+<header>
+  <a class="brand" href="/">📚 BookVault</a>
+  <nav>
+    <a href="/" class="{{ 'on' if nav=='dashboard' }}">Dashboard</a>
+    <a href="/library" class="{{ 'on' if nav=='library' }}">Audible library</a>
+    <a href="/upload" class="{{ 'on' if nav=='upload' }}">Upload</a>
+    <a href="/jobs" class="{{ 'on' if nav in ('jobs','job') }}">Jobs</a>
+    <a href="/accounts" class="{{ 'on' if nav=='accounts' }}">Accounts</a>
+    <a href="/keys" class="{{ 'on' if nav=='keys' }}">Ebook keys</a>
+    <a href="/settings" class="{{ 'on' if nav=='settings' }}">Settings</a>
+  </nav>
+  <div class="right">v{{ version }}{% if password_enabled %} · <a href="/logout">log out</a>{% endif %}</div>
+</header>
+<main>{% block body %}{% endblock %}</main>
+</body>
+</html>
