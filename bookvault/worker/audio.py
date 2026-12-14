@@ -6,6 +6,7 @@
 decrypt with ffmpeg, add cover, chapters (Tree titles flattened) and tags."""
 from __future__ import annotations
 
+import html
 import json
 import re
 import shutil
@@ -52,7 +53,7 @@ def _esc(v) -> str:
 
 def ffmetadata(meta: dict, chapters: list[dict], copyright_: str | None) -> str:
     tags = {
-        "title": meta.get("title_full") or meta.get("title"),
+        "title": meta.get("title"),
         "album": meta.get("title"),
         "artist": ", ".join(meta.get("authors") or []),
         "album_artist": ", ".join(meta.get("authors") or []),
@@ -61,7 +62,7 @@ def ffmetadata(meta: dict, chapters: list[dict], copyright_: str | None) -> str:
         "year": (meta.get("release_date") or "")[:4],
         "genre": "Audiobook",
         "publisher": meta.get("publisher"),
-        "copyright": copyright_ or meta.get("copyright"),
+        "copyright": html.unescape(copyright_ or meta.get("copyright") or "") or None,
         "description": meta.get("description"),
         "comment": meta.get("description"),
         "asin": meta.get("asin"),
@@ -180,12 +181,8 @@ def run(spec: dict, ctx: Ctx) -> dict:
 
     # 4. names
     title = meta.get("title") or "Untitled"
-    part = meta.get("part")
     rel_dir = naming.render(spec["template"], meta)
     fname = naming.clean(title)
-    if part and part.get("index"):
-        fname += f" - Part {int(part['index']):02d}"
-        meta["title_full"] = f"{title} (Part {part['index']})"
     out_ext = spec.get("ext", "mp4").lstrip(".")
     rel_main = f"{rel_dir}/{fname}.{out_ext}"
 
@@ -230,7 +227,7 @@ def run(spec: dict, ctx: Ctx) -> dict:
 
     # 7. publish
     outputs = [ctx.output(rel_main, out)]
-    if spec.get("sidecars") and not (part and int(part.get("index") or 1) > 1):
+    if spec.get("sidecars"):
         if have_cover:
             outputs.append(ctx.output(f"{rel_dir}/cover.jpg", cover))
         side = work / "side"
@@ -263,7 +260,7 @@ def run(spec: dict, ctx: Ctx) -> dict:
             outputs.append(ctx.output(f"originals/audible/{key}/{key}.voucher.json", v))
     ctx.progress(1.0, "done", force=True)
     shutil.rmtree(work / "side", ignore_errors=True)
-    return {"title": meta.get("title_full") or title, "outputs": outputs,
+    return {"title": title, "outputs": outputs,
             "backup_kind": "audible", "backup_key": meta.get("asin") or rel_main,
             "input_sha256": input_sha}
 

@@ -12,7 +12,7 @@ Everything runs in one Docker image. The server runs the web UI, the job queue a
 ## Features
 
 - **Audible library browser**: link an account through Amazon's own sign-in page (BookVault never sees your password), sync the library, and filter by *not backed up*, *backed up* or *Plus catalog*. Select titles and back them up.
-- **Multi-part titles** are split into one job per part. Plus-catalog titles are flagged and skipped by auto-backup.
+- **Plus-catalog titles** are flagged and skipped by auto-backup. Titles Audible lists as "multi-part" are downloaded as one complete file, as Audible now delivers them.
 - **File uploads**: `.aaxc` + `.voucher` (audible-cli/Libation), `.aax` (uses your account's activation bytes), Kindle files (`.azw`/`.azw3`/`.kfx`, or a zipped Kindle for PC book folder), Kobo kepubs, Adobe EPUB/PDF. Files are grouped into books automatically.
 - **Lossless by default**: audio is stream-copied (fast, no quality loss). Re-encoding to AAC (what `audible-convert.sh` did) is a per-job or default option.
 - **Output layout for Audiobookshelf**: `audiobooks/Author/Series/01 - Title/Title.m4b`, plus `cover.jpg`, `metadata.json`, `desc.txt` and `reader.txt`. Ebooks go to `ebooks/Author/Title.epub`. Both templates are configurable.

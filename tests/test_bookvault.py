@@ -310,3 +310,12 @@ def test_epub_drm_detection(tmp_path):
     assert not ebook._epub_has_drm(mk("b.epub", font))
     assert ebook._epub_has_drm(mk("c.epub", adept))
     assert ebook._epub_has_drm(mk("d.epub", rights=True))
+
+
+def test_audible_html_cleanup():
+    from bookvault import audible_svc
+    m = audible_svc.meta_from_product({"publisher_summary": "<p>First &amp; best.</p> <p>Second <b>para</b>.</p>",
+                                       "copyright": "&#169;2019 X"}, "B0X")
+    assert m["description"] == "First & best.\n\nSecond para."
+    assert m["copyright"] == "©2019 X"
+    assert "copyright=©2019 X" in audio.ffmetadata({"title": "t"}, [], "&#169;2019 X")

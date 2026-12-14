@@ -8,6 +8,7 @@ redirects to (which carries a one-time authorization code).
 """
 from __future__ import annotations
 
+import html
 import logging
 import re
 import secrets
@@ -96,7 +97,11 @@ def import_auth_file(name: str, data: bytes, password: str | None = None) -> int
     if auth.device_info is None or auth.customer_info is None:
         raise ValueError("auth file has no device registration; it cannot request licences")
     locale = auth.locale.country_code if auth.locale else "us"
-    return _register(name, locale, auth)
+    account_id = _register(name, locale, auth)
+    ab = getattr(auth, "activation_bytes", None)
+    if ab:  # audible-cli caches these; saves a round trip for .aax uploads
+        db.ex("UPDATE accounts SET activation_bytes=? WHERE id=?", (ab, account_id))
+    return account_id
 
 
 def remove_account(account_id: int, deregister: bool) -> None:
@@ -363,6 +368,15 @@ def activation_bytes(account_id: int) -> str:
     return ab
 
 
+def _plain(text: str) -> str:
+    """Audible summaries are HTML: keep paragraph breaks, drop tags, decode entities."""
+    text = re.sub(r"(?i)</p>|<br\s*/?>", "\n\n", text)
+    text = html.unescape(re.sub(r"<[^>]+>", "", text))
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r" *\n *", "\n", text)
+    return re.sub(r"\n\s*\n+", "\n\n", text).strip()
+
+
 def meta_from_product(p: dict, asin: str) -> dict:
     """Normalise an API product/library item into our metadata dict."""
     st, sq = _series(p)
@@ -383,9 +397,9 @@ def meta_from_product(p: dict, asin: str) -> dict:
         "release_date": p.get("release_date"),
         "publisher": p.get("publisher_name"),
         "language": p.get("language"),
-        "description": re.sub(r"<[^>]+>", "", p.get("publisher_summary") or p.get("merchandising_summary") or "").strip(),
+        "description": _plain(p.get("publisher_summary") or p.get("merchandising_summary") or ""),
         "genres": genres,
-        "copyright": p.get("copyright"),
+        "copyright": html.unescape(p["copyright"]) if p.get("copyright") else None,
         "cover_url": imgs.get("1215") or imgs.get("500"),
         "is_adult": p.get("is_adult_product"),
         "format_type": p.get("format_type"),

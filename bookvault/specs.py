@@ -46,17 +46,9 @@ def _audible(job: dict, p: dict) -> dict:
     account_id, asin = p["account_id"], p["asin"]
     jobs.log_line(job["id"], f"requesting licence for {asin}")
     lic = audible_svc.license_for(account_id, asin)
-    parent_asin = p.get("parent_asin")
-    lib = audible_svc.library_item(account_id, parent_asin or asin)
+    lib = audible_svc.library_item(account_id, asin)
     meta = audible_svc.meta_from_product(lic.get("product") or {}, asin)
-    if parent_asin and lib:
-        # multi-part book: name everything after the parent, number the part
-        parent = audible_svc.meta_from_product(lib["raw"], parent_asin)
-        part_title = meta.get("title")
-        meta.update({k: v for k, v in parent.items() if v})
-        meta["asin"] = asin
-        meta["part"] = {"index": p.get("part_index"), "count": p.get("part_count"), "title": part_title}
-    elif lib:
+    if lib:
         fallback = audible_svc.meta_from_product(lib["raw"], asin)
         for k, v in fallback.items():
             if not meta.get(k):

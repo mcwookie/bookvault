@@ -125,15 +125,10 @@ def queue_audible(account_id: int, asins: list[str], *, reencode: bool | None = 
         base = {"account_id": account_id}
         if reencode is not None:
             base["reencode"] = reencode
-        kids = item["children"] if item["delivery_type"] == "MultiPartBook" else []
-        if kids:
-            for i, k in enumerate(kids, 1):
-                payload = dict(base, asin=k["asin"], parent_asin=asin, part_index=i, part_count=len(kids))
-                created.append(jobs.create("audible", payload, title=f"{item['title']} (part {i}/{len(kids)})",
-                                           account_id=account_id, asin=asin, prefer=prefer))
-        else:
-            created.append(jobs.create("audible", dict(base, asin=asin), title=item["title"],
-                                       account_id=account_id, asin=asin, prefer=prefer))
+        # "MultiPartBook" titles download as one file from the parent ASIN; Audible
+        # rejects the legacy part ASINs ("Audio Part asins are no longer supported").
+        created.append(jobs.create("audible", dict(base, asin=asin), title=item["title"],
+                                   account_id=account_id, asin=asin, prefer=prefer))
     return {"created": created, "skipped": skipped}
 
 

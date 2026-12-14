@@ -160,14 +160,8 @@ def complete(job_id: int, result: dict) -> None:
         db.ex("INSERT INTO backups(kind, key, title, outputs, job_id, created) VALUES('sha256',?,?,?,?,?)",
               (sha, result.get("title") or job["title"], db.dumps(outputs), job_id, db.now()))
     if job["kind"] == "audible" and job["account_id"]:
-        parent = job["payload"].get("parent_asin") or job["asin"]
-        if job["payload"].get("parent_asin") and db.q1(
-                "SELECT 1 FROM jobs WHERE account_id=? AND asin=? AND status!='done' AND id!=?",
-                (job["account_id"], parent, job_id)):
-            parent = None  # other parts of this multi-part book are still outstanding
-    if job["kind"] == "audible" and job["account_id"] and parent:
         db.ex("UPDATE library SET backed_up_at=?, backup_path=? WHERE account_id=? AND asin=?",
-              (db.now(), outputs[0] if outputs else None, job["account_id"], parent))
+              (db.now(), outputs[0] if outputs else None, job["account_id"], job["asin"]))
     if result.get("title") and result["title"] != job["title"]:
         db.ex("UPDATE jobs SET title=? WHERE id=?", (result["title"], job_id))
     log_line(job_id, "completed: " + ", ".join(outputs))

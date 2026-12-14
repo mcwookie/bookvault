@@ -41,7 +41,6 @@
       {% if it.backed_up_at %}<span class="badge done">✓ saved</span>{% endif %}
       {% if it.asin in active %}<span class="badge running">queued</span>{% endif %}
       {% if it.is_plus %}<span class="badge">Plus</span>{% endif %}
-      {% if it.children %}<span class="badge">{{ it.children|length }} parts</span>{% endif %}
     </div>
     <input type="checkbox" tabindex="-1">
     <div class="meta"><b>{{ it.title }}</b>
