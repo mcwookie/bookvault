@@ -21,6 +21,9 @@ RUN curl -fsSL -o /build/out/KFX_Input.zip "${KFX_INPUT_URL}"
 # ---------------------------------------------------------------- runtime
 FROM debian:${DEBIAN}
 ARG CALIBRE_VERSION=9.20.0
+# uid/gid the app runs as; match the owner of your output folders
+ARG PUID=1000
+ARG PGID=1000
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
     QT_QPA_PLATFORM=offscreen \
@@ -59,9 +62,10 @@ COPY bookvault /app/bookvault
 COPY LICENSE THIRD_PARTY_NOTICES.md /app/
 WORKDIR /app
 
-RUN useradd -u 1000 -m -s /usr/sbin/nologin bookvault \
+RUN (getent group "${PGID}" >/dev/null || groupadd -g "${PGID}" bookvault) \
+    && useradd -u "${PUID}" -g "${PGID}" -m -s /usr/sbin/nologin bookvault \
     && mkdir -p /config /data /output /watch /work \
-    && chown bookvault:bookvault /config /data /output /watch /work
+    && chown "${PUID}:${PGID}" /config /data /output /watch /work
 USER bookvault
 VOLUME ["/config", "/data", "/output", "/watch", "/work"]
 EXPOSE 8080

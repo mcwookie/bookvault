@@ -9,3 +9,5 @@ data/
 output/
 watch/
 work/
+docker-compose.override.yml
+worker.env

@@ -3,7 +3,11 @@
 #   docker compose -f docker-compose.worker.yml --env-file worker.env up -d --build
 services:
   bookvault-worker:
-    build: .
+    build:
+      context: .
+      args:
+        PUID: ${BV_PUID:-1000}
+        PGID: ${BV_PGID:-1000}
     image: bookvault:latest
     container_name: bookvault-worker
     restart: unless-stopped

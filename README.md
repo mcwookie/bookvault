@@ -41,7 +41,15 @@ Volumes (all overridable in `.env`):
 | `/output` | finished books. Point `BV_OUTPUT_PATH` at the NAS share. |
 | `/work` | scratch space |
 
-The container runs as uid 1000. If your output share needs a different owner, add `user: "UID:GID"` to the compose service.
+The container runs as uid/gid 1000 by default. Set `BV_PUID`/`BV_PGID` in `.env` (they're build args) to match the owner of your output folders, then `docker compose build`. Keep `/config` on local disk or a Docker volume rather than NFS, because SQLite doesn't work reliably over NFS. To add host-specific mounts, such as separate audiobook and ebook libraries, use a `docker-compose.override.yml` (git-ignored):
+
+```yaml
+services:
+  bookvault:
+    volumes:
+      - /path/to/audiobookshelf/audiobooks:/output/audiobooks
+      - /path/to/grimmory/bookdrop:/output/ebooks
+```
 
 ## Remote worker (e.g. linuxdesktop2)
 

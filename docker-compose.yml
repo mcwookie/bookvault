@@ -3,7 +3,11 @@
 #   docker compose up -d --build
 services:
   bookvault:
-    build: .
+    build:
+      context: .
+      args:
+        PUID: ${BV_PUID:-1000}
+        PGID: ${BV_PGID:-1000}
     image: bookvault:latest
     container_name: bookvault
     restart: unless-stopped
