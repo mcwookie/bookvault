@@ -3,18 +3,26 @@
 <h1>Audible accounts</h1>
 {% if accounts %}
 <div class="panel" style="padding:0"><table>
-<thead><tr><th>Name</th><th>Marketplace</th><th>Library</th><th></th></tr></thead><tbody>
+<thead><tr><th>Name</th><th>Marketplace</th><th>Device name at Amazon</th><th>Library</th><th></th></tr></thead><tbody>
 {% for a in accounts %}
-<tr><td>{{ a.name }}</td><td>{{ a.locale }}</td><td>{{ a.n_items }} titles, {{ a.n_backed }} backed up</td>
+<tr><td>{{ a.name }}</td><td>{{ a.locale }}</td><td class="small">{{ a.device_name or '—' }}</td><td>{{ a.n_items }} titles, {{ a.n_backed }} backed up</td>
 <td><button class="link danger" onclick="removeAcc({{ a.id }}, '{{ a.name|e }}')">remove</button></td></tr>
 {% endfor %}</tbody></table></div>
 {% endif %}
+<div class="panel small">
+  <h2>Who can use your linked account</h2>
+  <ul class="steps">
+    <li>Linking registers BookVault as a device on your Audible account, like a phone with the Audible app. BookVault stores that device's credentials {% if encrypted %}encrypted{% else %}<b>unencrypted</b>{% endif %} on the server and uses them only for your library sync and your backups.</li>
+    <li>Other BookVault users can't see or use them. <b>Whoever runs this server can</b>, because the server has to use them unattended. Only link an account if you trust them.</li>
+    <li>You can cut off access at any time: on Amazon, open <b>Manage Your Content and Devices → Devices</b> and deregister the device named in the table above. Removing the account here (with "deregister") does the same.</li>
+  </ul>
+</div>
 <div class="grid2">
 <div class="panel">
   <h2>Link an account (sign in through Amazon)</h2>
   <p class="small muted">BookVault never sees your password. You sign in on Amazon's own page, then paste back the address Amazon sends you to. This registers BookVault as a device on your Audible account (you can remove it later).</p>
   <div id="step1">
-    <label>Name for this account</label><input type="text" id="name" placeholder="e.g. brian">
+    <label>Name for this account</label><input type="text" id="name" placeholder="e.g. my-audible">
     <label>Marketplace</label>
     <select id="locale">{% for k, v in locales.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
     <p><label class="inline"><input type="checkbox" id="with_username"> Old Audible-only username (pre-Amazon accounts)</label></p>

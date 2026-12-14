@@ -28,7 +28,7 @@ h2 { font-size: 17px; margin: 0 0 12px; }
 .spacer { flex: 1; }
 label { display: block; margin: 10px 0 4px; font-weight: 600; font-size: 14px; }
 label.inline { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; margin: 0; }
-input[type=text], input[type=password], input[type=url], input[type=time], input[type=number], select, textarea {
+input[type=text], input[type=email], input[type=password], input[type=url], input[type=time], input[type=number], select, textarea {
   width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; }
 textarea { font-family: var(--mono); font-size: 13px; min-height: 80px; }
 .row input[type=text], .row select { width: auto; }

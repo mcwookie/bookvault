@@ -6,16 +6,18 @@
   <div class="stat"><b id="c-{{ s }}">{{ counts.get(s, 0) }}</b><span>{{ s }}</span></div>
   {% endfor %}
 </div>
+{% if is_admin and not encrypted %}<div class="msg err" style="margin-top:14px">Audible credentials and ebook keys are stored <b>unencrypted</b>. Set <code>BV_ENCRYPTION_KEY</code> in <code>.env</code> (see README) and restart.</div>{% endif %}
+{% if n_downloads %}<div class="msg ok" style="margin-top:14px">{{ n_downloads }} finished book(s) waiting on <a href="/downloads">Downloads</a>.</div>{% endif %}
 <div class="grid2" style="margin-top:18px">
   <div class="panel">
-    <h2>Running now</h2>
+    <h2>Running now{% if is_admin and multiuser %} <span class="small muted">(everyone)</span>{% endif %}</h2>
     <div id="running" class="muted small">Nothing running.</div>
   </div>
-  <div class="panel">
+  {% if is_admin %}<div class="panel">
     <h2>Workers</h2>
     <table><tbody id="workers"></tbody></table>
     <p class="small muted">{% if remote_enabled %}Remote workers are enabled. Start one with the <code>worker</code> compose file (see README).{% else %}Remote workers are off. Set <code>BV_WORKER_TOKEN</code> on the server to allow them.{% endif %}</p>
-  </div>
+  </div>{% endif %}
 </div>
 <div class="panel">
   <h2>Audible accounts</h2>
@@ -29,6 +31,7 @@
   </table>
 </div>
 <script>
+const MULTI = {{ 'true' if is_admin and multiuser else 'false' }};
 document.querySelectorAll("[data-ts]").forEach(e => e.textContent = ago(+e.dataset.ts));
 poll(async () => {
   const s = await api("/api/status");
@@ -36,8 +39,9 @@ poll(async () => {
   document.getElementById("running").innerHTML = s.running.length ? s.running.map(j => `
     <div style="margin-bottom:12px"><a href="/jobs/${j.id}">${esc(j.title)}</a>
     <div class="bar"><i style="width:${Math.round(j.progress*100)}%"></i></div>
-    <div class="small muted">${esc(j.message||"")} · ${esc(j.worker||"")}</div></div>`).join("") : "Nothing running.";
-  document.getElementById("workers").innerHTML = s.workers.length ? s.workers.map(w => `<tr>
+    <div class="small muted">${esc(j.message||"")} · ${esc(j.worker||"")}${MULTI ? " · " + esc(j.owner||"") : ""}</div></div>`).join("") : "Nothing running.";
+  const wk = document.getElementById("workers"); if (!wk) return;
+  wk.innerHTML = s.workers.length ? s.workers.map(w => `<tr>
     <td>${esc(w.name)}<div class="small muted">${esc(w.kind)}${w.info && w.info.cpus ? " · " + w.info.cpus + " CPUs" : ""}</div></td>
     <td><span class="badge ${w.online ? "online" : "offline"}">${w.online ? "online" : "offline"}</span></td>
     <td class="small muted">${w.current_job ? "job #" + w.current_job : "idle"} · seen ${ago(w.last_seen)}</td></tr>`).join("")

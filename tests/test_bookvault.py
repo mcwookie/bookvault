@@ -18,6 +18,7 @@ from bookvault.config import CONFIG
 from bookvault.worker import audio, kobo, runner
 
 HAVE_FFMPEG = shutil.which("ffmpeg") is not None
+ADMIN = {"id": 1, "is_admin": 1}
 
 
 # ---------------------------------------------------------------- naming
@@ -105,13 +106,14 @@ def _clear_jobs():
     db.ex("DELETE FROM files")
     db.ex("DELETE FROM jobs")
     db.ex("DELETE FROM workers")
+    db.ex("DELETE FROM backups")
 
 
 def test_claim_routing_and_fallback():
     _clear_jobs()
     settings.set("remote_grace_seconds", 30)
-    j_remote = jobs.create("noop", {}, prefer="remote")
-    jobs.create("noop", {}, prefer="local")
+    j_remote = jobs.create("noop", {}, user_id=1, prefer="remote")
+    jobs.create("noop", {}, user_id=1, prefer="local")
 
     # remote worker online -> built-in worker must leave the remote job alone (within grace)
     jobs.touch_worker("desk", "remote")
@@ -133,7 +135,7 @@ def test_claim_routing_and_fallback():
 
 def test_stale_job_requeued():
     _clear_jobs()
-    jid = jobs.create("noop", {})
+    jid = jobs.create("noop", {}, user_id=1)
     db.ex("UPDATE jobs SET status='running', attempts=1, heartbeat=? WHERE id=?", (db.now() - 1000, jid))
     assert jobs.requeue_stale() == 1
     assert jobs.get(jid)["status"] == "queued"
@@ -202,7 +204,7 @@ def test_remote_worker_end_to_end_with_upload(tmp_path):
     from fastapi.testclient import TestClient
     from bookvault.web import app
     _clear_jobs()
-    settings.set("activation_bytes", "")
+    settings.set("activation_bytes", "", 1)
     src = tmp_path / "Some Book-AAX_44_128.aaxc"
     _make_audio(src, 10)
     voucher = tmp_path / "Some Book-AAX_44_128.voucher"
@@ -250,7 +252,7 @@ def test_upload_grouping(tmp_path):
         p = batch / n
         p.write_bytes(os.urandom(64))
         paths.append(p)
-    res = intake.queue_files(paths)
+    res = intake.queue_files(paths, user=ADMIN)
     assert len(res["created"]) == 2
     files = [sorted(f["name"] for f in jobs.inputs(j)) for j in res["created"]]
     assert ["B0ABC_EBOK.azw", "B0ABC_EBOK.azw.res", "B0ABC_EBOK.md"] in files
@@ -275,7 +277,7 @@ def test_ebook_mobi_to_epub_via_queue(tmp_path):
     batch = intake.new_batch_dir()
     up = batch / mobi.name
     shutil.copy(mobi, up)
-    res = intake.queue_files([up])
+    res = intake.queue_files([up], user=ADMIN)
     jid = res["created"][0]
     claim = jobs.claim("test-local", "local")
     assert claim["job"]["id"] == jid and claim["spec"]["kind"] == "ebook"

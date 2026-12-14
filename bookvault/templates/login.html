@@ -1,10 +1,19 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BookVault · sign in</title><link rel="stylesheet" href="/static/app.css?v={{ version }}"></head>
-<body><main style="max-width:380px;margin-top:12vh">
+<body><main style="max-width:400px;margin-top:12vh">
 <div class="panel"><h1>📚 BookVault</h1>
+{% if not_invited %}
+<div class="msg err">You're signed in to Cloudflare as <b>{{ not_invited }}</b>, but that email hasn't been invited to this BookVault.</div>
+<p class="small muted">Ask the person who runs it to add this email address, or sign in with the email they invited.</p>
+{% else %}
 {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
-<form method="post" action="/login"><label for="pw">Password</label>
-<input id="pw" type="password" name="password" autofocus>
-<p><button class="primary" type="submit">Sign in</button></p></form></div>
+<form method="post" action="/login">
+<label for="login">Username or email</label>
+<input id="login" type="text" name="login" autocomplete="username" autofocus>
+<label for="pw">Password</label>
+<input id="pw" type="password" name="password" autocomplete="current-password">
+<p><button class="primary" type="submit">Sign in</button></p></form>
+{% endif %}
+</div>
 </main></body></html>

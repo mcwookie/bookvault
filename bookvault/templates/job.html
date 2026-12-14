@@ -4,9 +4,9 @@
 <div class="panel">
   <div class="row">
     <span class="badge {{ job.status }}" id="status">{{ job.status }}</span>
-    <span class="muted small">{{ job.kind }} · attempt {{ job.attempts }} · worker {{ job.worker or '—' }}</span>
+    <span class="muted small">{{ job.kind }} · attempt {{ job.attempts }} · worker {{ job.worker or '—' }} · {{ 'download' if job.dest == 'download' else 'shared library' }}{% if owner and owner.id != user.id %} · for <b>{{ owner.display_name or owner.username }}</b>{% endif %}</span>
     <span class="spacer"></span>
-    {% if job.status == 'queued' %}
+    {% if job.status == 'queued' and is_admin %}
     <label class="inline small">Run on
       <select onchange="api('/api/jobs/{{ job.id }}/prefer',{body:{prefer:this.value}})">
         {% for p in ['any','local','remote'] %}<option value="{{ p }}" {{ 'selected' if job.prefer==p }}>{{ {'any':'any worker','local':'this server','remote':'remote worker'}[p] }}</option>{% endfor %}
@@ -17,12 +17,24 @@
   </div>
   <div class="bar" style="margin-top:12px"><i id="bar" style="width:{{ (job.progress*100)|round }}%"></i></div>
   <p class="small muted" id="message">{{ job.message or '' }}</p>
-  {% if job.result and job.result.outputs %}<h2>Output</h2><ul class="small">{% for o in job.result.outputs %}<li><code>{{ o }}</code></li>{% endfor %}</ul>{% endif %}
+  {% if job.dest == 'download' and job.user_id == user.id %}
+    {% if dl_files %}<h2>Download</h2>
+      {% if dl_files|length > 1 %}<p><a class="btn primary" href="/downloads/{{ job.id }}/zip">Download all (.zip)</a></p>{% endif %}
+      <ul class="small">{% for f in dl_files %}<li><a href="/downloads/{{ job.id }}/file?path={{ f.rel|urlencode }}">{{ f.name }}</a> <span class="muted">({{ (f.size / 1048576)|round(1) }} MB)</span></li>{% endfor %}</ul>
+      {% if expires %}<p class="small muted">Deleted from the server <span data-until="{{ expires }}"></span>.</p>{% endif %}
+    {% elif job.status == 'done' %}<p class="small muted">The files for this job have been deleted from the server. Use Retry to make them again.</p>{% endif %}
+  {% elif job.dest == 'download' %}
+    {% if job.status == 'done' %}<p class="small muted">Output is in {{ owner.display_name or owner.username if owner else 'the owner' }}'s downloads.</p>{% endif %}
+  {% elif job.result and job.result.outputs %}<h2>Output</h2><ul class="small">{% for o in job.result.outputs %}<li><code>{{ o }}</code></li>{% endfor %}</ul>{% endif %}
   {% if inputs %}<h2>Inputs</h2><ul class="small">{% for f in inputs %}<li>{{ f.name }} <span class="muted">({{ (f.size / 1048576)|round(1) }} MB)</span></li>{% endfor %}</ul>{% endif %}
 </div>
 <h2>Log</h2>
 <pre class="log" id="log"></pre>
 <script>
+document.querySelectorAll("[data-until]").forEach(e => {
+  const d = (+e.dataset.until - Date.now() / 1000) / 86400;
+  e.textContent = d < 1 ? "within a day" : "in " + Math.ceil(d) + " days";
+});
 let last = 0; const logEl = document.getElementById("log");
 window.refreshJobs = () => location.reload();
 const stop = poll(async () => {

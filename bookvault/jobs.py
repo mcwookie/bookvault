@@ -25,12 +25,17 @@ MAX_ATTEMPTS = 3
 ACTIVE = ("queued", "running")
 
 
-def create(kind: str, payload: dict, *, title: str = "", account_id: int | None = None,
-           asin: str | None = None, prefer: str = "any") -> int:
+DESTS = ("library", "download")
+
+
+def create(kind: str, payload: dict, *, user_id: int, dest: str = "library", title: str = "",
+           account_id: int | None = None, asin: str | None = None, prefer: str = "any") -> int:
+    if dest not in DESTS:
+        raise ValueError(f"bad destination {dest!r}")
     return db.ex(
-        "INSERT INTO jobs(kind, title, account_id, asin, prefer, payload, created) "
-        "VALUES(?,?,?,?,?,?,?)",
-        (kind, title, account_id, asin, prefer, db.dumps(payload), db.now()))
+        "INSERT INTO jobs(kind, user_id, dest, title, account_id, asin, prefer, payload, created) "
+        "VALUES(?,?,?,?,?,?,?,?,?)",
+        (kind, user_id, dest, title, account_id, asin, prefer, db.dumps(payload), db.now()))
 
 
 def get(job_id: int) -> dict | None:
@@ -45,14 +50,19 @@ def _row(r) -> dict:
     return d
 
 
-def listing(limit: int = 200, status: str | None = None) -> list[dict]:
+def listing(limit: int = 200, status: str | None = None, user_id: int | None = None) -> list[dict]:
+    """Jobs, newest first (running and queued on top). user_id=None means everyone's."""
+    where, params = [], []
     if status:
-        rows = db.q("SELECT * FROM jobs WHERE status=? ORDER BY id DESC LIMIT ?", (status, limit))
-    else:
-        rows = db.q("SELECT * FROM jobs ORDER BY "
-                    "CASE status WHEN 'running' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END, id DESC "
-                    "LIMIT ?", (limit,))
-    return [_row(r) for r in rows]
+        where.append("j.status=?")
+        params.append(status)
+    if user_id is not None:
+        where.append("j.user_id=?")
+        params.append(user_id)
+    sql = ("SELECT j.*, COALESCE(u.display_name, u.username) owner FROM jobs j LEFT JOIN users u ON u.id=j.user_id"
+           + (" WHERE " + " AND ".join(where) if where else "")
+           + " ORDER BY CASE j.status WHEN 'running' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END, j.id DESC LIMIT ?")
+    return [_row(r) for r in db.q(sql, (*params, limit))]
 
 
 def active_for_asin(account_id: int, asin: str) -> bool:
@@ -153,12 +163,14 @@ def complete(job_id: int, result: dict) -> None:
           (db.now(), db.dumps(result), job_id))
     outputs = result.get("outputs", [])
     key = result.get("backup_key") or job.get("asin") or str(job_id)
-    db.ex("INSERT INTO backups(kind, key, title, outputs, job_id, created) VALUES(?,?,?,?,?,?)",
-          (result.get("backup_kind", job["kind"]), key, result.get("title") or job["title"],
+    title = result.get("title") or job["title"]
+    db.ex("INSERT INTO backups(user_id, dest, kind, key, title, outputs, job_id, created) VALUES(?,?,?,?,?,?,?,?)",
+          (job["user_id"], job["dest"], result.get("backup_kind", job["kind"]), key, title,
            db.dumps(outputs), job_id, db.now()))
     for sha in result.get("input_sha256", []):
-        db.ex("INSERT INTO backups(kind, key, title, outputs, job_id, created) VALUES('sha256',?,?,?,?,?)",
-              (sha, result.get("title") or job["title"], db.dumps(outputs), job_id, db.now()))
+        db.ex("INSERT INTO backups(user_id, dest, kind, key, title, outputs, job_id, created) "
+              "VALUES(?,?,'sha256',?,?,?,?,?)", (job["user_id"], job["dest"], sha, title, db.dumps(outputs),
+                                                  job_id, db.now()))
     if job["kind"] == "audible" and job["account_id"]:
         db.ex("UPDATE library SET backed_up_at=?, backup_path=? WHERE account_id=? AND asin=?",
               (db.now(), outputs[0] if outputs else None, job["account_id"], job["asin"]))
@@ -194,7 +206,7 @@ def cancel(job_id: int) -> None:
 
 def retry(job_id: int) -> None:
     db.ex("UPDATE jobs SET status='queued', cancel=0, attempts=0, worker=NULL, progress=0, "
-          "message='requeued', finished=NULL WHERE id=? AND status IN ('failed','canceled','done')",
+          "message='requeued', finished=NULL, expired=0, downloaded_at=NULL WHERE id=? AND status IN ('failed','canceled','done')",
           (job_id,))
 
 
@@ -203,11 +215,27 @@ def set_prefer(job_id: int, prefer: str) -> None:
         db.ex("UPDATE jobs SET prefer=? WHERE id=? AND status='queued'", (prefer, job_id))
 
 
-def clear_finished() -> None:
-    """Remove done/canceled jobs, their logs, and their uploaded input files."""
+def clear_finished(user_id: int | None = None, include_downloads: bool = False) -> None:
+    """Remove done/canceled jobs, their logs, and their uploaded input files.
+
+    Jobs whose downloads are still waiting are kept (they are the Downloads
+    page) unless include_downloads, which deletes those files too.
+    """
     from pathlib import Path
+    from . import downloads
     from .config import CONFIG
-    ids = [r["id"] for r in db.q("SELECT id FROM jobs WHERE status IN ('done','canceled')")]
+    sql = "SELECT * FROM jobs WHERE status IN ('done','canceled')"
+    params: tuple = ()
+    if user_id is not None:
+        sql += " AND user_id=?"
+        params = (user_id,)
+    ids = []
+    for r in db.q(sql, params):
+        if r["dest"] == "download" and not r["expired"]:
+            if not include_downloads:
+                continue
+            downloads.delete(_row(r))
+        ids.append(r["id"])
     for i in ids:
         for f in db.q("SELECT path FROM files WHERE job_id=?", (i,)):
             p = Path(f["path"])
@@ -238,8 +266,12 @@ def reset_local_running(worker_prefix: str) -> None:
         fail(r["id"], "server restarted during job", retry=True)
 
 
-def counts() -> dict[str, int]:
-    return {r["status"]: r["n"] for r in db.q("SELECT status, COUNT(*) n FROM jobs GROUP BY status")}
+def counts(user_id: int | None = None) -> dict[str, int]:
+    if user_id is None:
+        rows = db.q("SELECT status, COUNT(*) n FROM jobs GROUP BY status")
+    else:
+        rows = db.q("SELECT status, COUNT(*) n FROM jobs WHERE user_id=? GROUP BY status", (user_id,))
+    return {r["status"]: r["n"] for r in rows}
 
 
 def route_for(kind: str, reencode: bool = False) -> str:

@@ -7,10 +7,15 @@ A self-hosted web app for backing up ebooks and audiobooks you've **bought**: it
 
 Everything runs in one Docker image. The server runs the web UI, the job queue and a built-in worker. A faster machine can run the same image as a **remote worker** that pulls jobs from the server.
 
-> For personal backups of content you own. Keep the instance private: LAN only, a password, or behind Cloudflare Access. `/config` holds your Audible device credentials and ebook keys.
+It's **multi-user**: invite family and friends so they can back up their own purchases. Each person has their own Audible accounts, ebook keys and preferences, and gets their finished books as **downloads** instead of having them land in your libraries.
+
+> For personal backups of content you own. Keep the instance private: LAN only, passwords, or behind Cloudflare Access, and only invite people you trust. `/config` holds everyone's Audible device credentials and ebook keys.
 
 ## Features
 
+- **Users**: an admin invites people with a one-time link to set a password, or just by email when Cloudflare Access is in front. Each user only ever sees their own accounts, keys, jobs and downloads.
+- **Two destinations**: *shared library* (written into `/output`, e.g. straight into Audiobookshelf; admins only) or *Downloads* (kept on the server for a set number of days, default 14, then deleted; download single files or the whole book as a .zip). Admins pick per backup, with a default in their preferences. Everyone else always gets downloads.
+- **Per-user download space limit** (default 25 GB, overridable per person). New backups are refused while someone is over it.
 - **Audible library browser**: link an account through Amazon's own sign-in page (BookVault never sees your password), sync the library, and filter by *not backed up*, *backed up* or *Plus catalog*. Select titles and back them up.
 - **Plus-catalog titles** are flagged and skipped by auto-backup. Titles Audible lists as "multi-part" are downloaded as one complete file, as Audible now delivers them.
 - **File uploads**: `.aaxc` + `.voucher` (audible-cli/Libation), `.aax` (uses your account's activation bytes), Kindle files (`.azw`/`.azw3`/`.kfx`, or a zipped Kindle for PC book folder), Kobo kepubs, Adobe EPUB/PDF. Files are grouped into books automatically.
@@ -36,9 +41,9 @@ Volumes (all overridable in `.env`):
 | Path | What |
 |---|---|
 | `/config` | SQLite DB, Audible auth files, ebook keys. **Secrets**: include in backups, never in git. |
-| `/data` | uploaded files waiting to be processed |
+| `/data` | uploaded files waiting to be processed, and other users' finished books waiting to be downloaded (`/data/downloads`) |
 | `/watch` | drop folder |
-| `/output` | finished books. Point `BV_OUTPUT_PATH` at the NAS share. |
+| `/output` | the shared library: finished books for admins. Point `BV_OUTPUT_PATH` at the NAS share. |
 | `/work` | scratch space |
 
 The container runs as uid/gid 1000 by default. Set `BV_PUID`/`BV_PGID` in `.env` (they're build args) to match the owner of your output folders, then `docker compose build`. Keep `/config` on local disk or a Docker volume rather than NFS, because SQLite doesn't work reliably over NFS. To add host-specific mounts, such as separate audiobook and ebook libraries, use a `docker-compose.override.yml` (git-ignored):
@@ -50,6 +55,40 @@ services:
       - /path/to/audiobookshelf/audiobooks:/output/audiobooks
       - /path/to/grimmory/bookdrop:/output/ebooks
 ```
+
+## Users and sign-in
+
+On first start BookVault creates an admin called **admin** with the password from `BV_PASSWORD`. Sign in with username `admin`. After that, the password lives in the database: change it on your account page (your name, top right). `BV_PASSWORD` is not read again.
+
+**Users** (admins only): add someone with a username and, if they'll use Cloudflare, their email. BookVault shows a one-time **invite link** (valid 7 days) for them to set a password. The same button later makes a password-reset link. You can also disable or delete users, make them admins, and change their download space limit. Deleting a user removes their Audible accounts, keys, jobs and waiting downloads from BookVault. It doesn't deregister their Audible device, and doesn't touch anything already in the shared libraries.
+
+What admins see: everyone's job titles and status on the Jobs page (so you can tell what the workers are doing), but not other people's Audible accounts, keys, downloads or preferences.
+
+Passwords are hashed with scrypt. Eight wrong passwords for the same username lock it for 15 minutes. Changing a password or disabling a user signs out their other sessions.
+
+### Who can see what
+
+The app never shows anyone's Audible credentials or ebook keys, to other users or to admins. **Whoever runs the server can read them**, though: BookVault has to use them unattended (nightly sync, licence requests), so it can always decrypt them. Only invite people who are OK with that. Anyone can cut BookVault off by deregistering its device in Amazon's *Manage Your Content and Devices → Devices*; the Accounts page shows the device name. When you delete a user you can deregister their devices too.
+
+Set `BV_ENCRYPTION_KEY` (any random string, 16+ characters) to encrypt Audible auth files, ebook keys, the Kobo database and activation bytes on disk (AES-256-GCM). The key lives in `.env`, not in `/config`, so a copy of the config volume or its backup can't be read on its own. Existing plaintext files are encrypted on the next start. Keep a copy of the key: without it the stored credentials are lost (re-link the accounts and re-upload the keys). Starting with a wrong or missing key refuses to run instead of failing every job.
+
+An imported audible-cli auth file shares its device with audible-cli, so deregistering it also logs out that audible-cli.
+
+### Cloudflare Access
+
+To put BookVault on the internet, run it behind a Cloudflare Tunnel with an Access application in front, then set in `.env`:
+
+```bash
+BV_CF_ACCESS_TEAM=myteam        # <myteam>.cloudflareaccess.com
+BV_CF_ACCESS_AUD=<the Access application's AUD tag>
+BV_ADMIN_EMAIL=you@example.com  # or set your email on the Users page
+```
+
+BookVault then checks the signed token Cloudflare adds to every request (signature, audience, issuer, expiry) and signs the person in as the user with that email. They need no BookVault password. Someone whose email isn't a BookVault user sees "not invited". Your Access policy decides who reaches the page at all: either list each person's email there too, or allow a wider group (e.g. anyone who completes a one-time email code) and let BookVault's user list do the rest.
+
+On the LAN address (no Cloudflare in front) people sign in with their password as before. Members who only use the internet address don't need one.
+
+**Upload limit**: Cloudflare's free plan caps a single request at 100 MB, so large `.aax` uploads fail through the tunnel. Ebooks and linked Audible libraries aren't affected, because the server downloads audiobooks from Audible itself.
 
 ## Remote worker (e.g. linuxdesktop2)
 
@@ -72,7 +111,7 @@ services:
    docker compose -f docker-compose.worker.yml --env-file worker.env up -d --build
    ```
 
-The worker connects out to the server, so it needs no open ports. It never sees your Audible credentials: the server requests each licence and hands the worker only that title's download URL and content key.
+The worker connects out to the server, so it needs no open ports. It never sees your Audible credentials: the server requests each licence and hands the worker only that title's download URL and content key. Download-destination results are always uploaded back to the server (`BV_WORKER_OUTPUT_DIR` only applies to the shared library).
 
 **Routing** (Settings → Workers), per job type: *any worker*, *this server only*, or *prefer remote*. A "prefer remote" job falls back to the built-in worker straight away if no remote worker is online, or once it has waited longer than the grace period (default 30 s). A job whose worker stops sending heartbeats (desktop asleep, container restarted) goes back into the queue after 5 minutes, up to 3 attempts.
 
@@ -113,6 +152,8 @@ docker run --rm -u 0 -v "$PWD/tests:/app/tests:ro" --entrypoint sh bookvault:dev
 
 Layout:
 - `bookvault/web.py`: UI and APIs
+- `users.py`: users, passwords, invites, Cloudflare Access
+- `downloads.py`: per-user download folders, quotas, expiry, zip streaming
 - `jobs.py`: queue, claiming and routing
 - `specs.py`: builds each job's spec at claim time
 - `audible_svc.py`: login, library sync, licences

@@ -16,3 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from bookvault.config import CONFIG  # noqa: E402
 
 CONFIG.ensure_dirs()
+
+from bookvault import users  # noqa: E402
+
+users.bootstrap()  # admin = user 1, no password (open mode) unless a test sets one

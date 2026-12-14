@@ -9,7 +9,7 @@ import shutil
 from pathlib import Path
 from typing import BinaryIO
 
-from . import audible_svc, db, jobs, settings
+from . import audible_svc, db, downloads, jobs, settings
 from .config import CONFIG
 
 AUDIO_EXT = (".aax", ".aaxc")
@@ -45,18 +45,33 @@ def _attach(job_id: int, paths: list[Path]) -> None:
               (job_id, p.name, str(p), p.stat().st_size, _sha(p), db.now()))
 
 
-def already_backed_up(path: Path) -> dict | None:
-    r = db.q1("SELECT * FROM backups WHERE kind='sha256' AND key=? ORDER BY id DESC LIMIT 1", (_sha(path),))
+def already_backed_up(path: Path, uid: int) -> dict | None:
+    r = db.q1("SELECT * FROM backups WHERE kind='sha256' AND key=? AND user_id=? ORDER BY id DESC LIMIT 1",
+              (_sha(path), uid))
     return dict(r) if r else None
+
+
+def resolve_dest(user: dict, requested: str | None = None) -> str:
+    """Only admins may write into the shared libraries; everyone else downloads."""
+    if not user.get("is_admin"):
+        return "download"
+    want = requested or settings.get("default_dest", user["id"])
+    return want if want in jobs.DESTS else "library"
 
 
 def _stem(name: str) -> str:
     return name.split(".")[0]
 
 
-def queue_files(paths: list[Path], *, force: bool = False, reencode: bool | None = None,
-                account_id: int | None = None) -> dict:
+def queue_files(paths: list[Path], *, user: dict, dest: str | None = None, force: bool = False,
+                reencode: bool | None = None, account_id: int | None = None) -> dict:
     """Group uploaded files into books and create one job per book."""
+    uid = user["id"]
+    dest = resolve_dest(user, dest)
+    if dest == "download":
+        downloads.check_quota(user)
+    if account_id is not None and not audible_svc.owns(uid, account_id):
+        account_id = None
     created, skipped, ignored = [], [], []
     remaining = list(paths)
 
@@ -73,14 +88,15 @@ def queue_files(paths: list[Path], *, force: bool = False, reencode: bool | None
         for p in group:
             if p in remaining:
                 remaining.remove(p)
-        if not force and (prev := already_backed_up(audio)):
+        if not force and (prev := already_backed_up(audio, uid)):
             skipped.append({"file": audio.name, "reason": f"already backed up (job {prev['job_id']})"})
             continue
         payload = {"account_id": account_id}
         if reencode is not None:
             payload["reencode"] = reencode
-        re_ = reencode if reencode is not None else bool(settings.get("audio_reencode"))
-        jid = jobs.create("audio_file", payload, title=audio.stem, prefer=jobs.route_for("audio", re_))
+        re_ = reencode if reencode is not None else bool(settings.get("audio_reencode", uid))
+        jid = jobs.create("audio_file", payload, user_id=uid, dest=dest, title=audio.stem,
+                          prefer=jobs.route_for("audio", re_))
         _attach(jid, group)
         created.append(jid)
     for p in [p for p in remaining if p.suffix.lower() in AUDIO_SIDE or p.name.lower().endswith("-chapters.json")]:
@@ -97,19 +113,25 @@ def queue_files(paths: list[Path], *, force: bool = False, reencode: bool | None
             ignored.extend({"file": p.name, "reason": "not a recognised ebook/audiobook file"} for p in group)
             continue
         main = group[0]
-        if not force and (prev := already_backed_up(main)):
+        if not force and (prev := already_backed_up(main, uid)):
             skipped.append({"file": main.name, "reason": f"already backed up (job {prev['job_id']})"})
             continue
-        jid = jobs.create("ebook", {}, title=stem, prefer=jobs.route_for("ebook"))
+        jid = jobs.create("ebook", {}, user_id=uid, dest=dest, title=stem, prefer=jobs.route_for("ebook"))
         _attach(jid, group)
         created.append(jid)
     return {"created": created, "skipped": skipped, "ignored": ignored}
 
 
-def queue_audible(account_id: int, asins: list[str], *, reencode: bool | None = None,
-                  force: bool = False) -> dict:
+def queue_audible(user: dict, account_id: int, asins: list[str], *, dest: str | None = None,
+                  reencode: bool | None = None, force: bool = False) -> dict:
+    uid = user["id"]
+    if not audible_svc.owns(uid, account_id):
+        raise PermissionError("not your Audible account")
+    dest = resolve_dest(user, dest)
+    if dest == "download":
+        downloads.check_quota(user)
     created, skipped = [], []
-    re_ = reencode if reencode is not None else bool(settings.get("audio_reencode"))
+    re_ = reencode if reencode is not None else bool(settings.get("audio_reencode", uid))
     prefer = jobs.route_for("audio", re_)
     for asin in asins:
         item = audible_svc.library_item(account_id, asin)
@@ -127,7 +149,7 @@ def queue_audible(account_id: int, asins: list[str], *, reencode: bool | None = 
             base["reencode"] = reencode
         # "MultiPartBook" titles download as one file from the parent ASIN; Audible
         # rejects the legacy part ASINs ("Audio Part asins are no longer supported").
-        created.append(jobs.create("audible", dict(base, asin=asin), title=item["title"],
+        created.append(jobs.create("audible", dict(base, asin=asin), user_id=uid, dest=dest, title=item["title"],
                                    account_id=account_id, asin=asin, prefer=prefer))
     return {"created": created, "skipped": skipped}
 

@@ -3,7 +3,7 @@
 <h1>Ebook keys</h1>
 {% if msg %}<div class="msg ok">{{ msg }}</div>{% endif %}
 {% if err %}<div class="msg err">{{ err }}</div>{% endif %}
-<p class="muted small">Keys are extracted on the device that holds your books, using DeDRM's own scripts, then uploaded here. They are stored in <code>/config/keys</code> and sent only to your own workers.</p>
+<p class="muted small">Keys are extracted on the device that holds your books, using DeDRM's own scripts, then uploaded here. They're stored {% if encrypted %}encrypted{% else %}<b>unencrypted</b>{% endif %} on the server, used only for your own jobs, and never shown to other users. Whoever runs this server can read them, though; only upload keys if you trust them. A Kindle or Adobe key only decrypts books; it can't sign in to your account.</p>
 <div class="grid2">
 <div class="panel">
   <h2>Kindle for PC / Mac key (.k4i)</h2>

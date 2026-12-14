@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Users</h1>
+{% if msg %}<div class="msg ok">{{ msg }}</div>{% endif %}
+{% if err %}<div class="msg err">{{ err }}</div>{% endif %}
+{% if link %}<div class="msg ok">Send this link to them so they can set a password (it works once):
+  <div class="row" style="margin-top:6px"><input type="text" readonly value="{{ link }}" id="invitelink" onclick="this.select()" style="flex:1">
+  <button type="button" onclick="navigator.clipboard.writeText(document.getElementById('invitelink').value);this.textContent='Copied'">Copy</button></div>
+  {% if cf %}<div class="small muted" style="margin-top:6px">If they'll only use the internet address, they don't need it: Cloudflare Access signs them in by email.</div>{% endif %}
+</div>{% endif %}
+{% for p in people %}<form method="post" action="/users/{{ p.id }}/update" id="f{{ p.id }}"></form>{% endfor %}
+<div class="panel" style="padding:0"><table>
+<thead><tr><th>User</th><th>Email</th><th>Role</th><th>Download space</th><th>Activity</th><th></th></tr></thead><tbody>
+{% for p in people %}
+<tr>
+  <td><b>{{ p.username }}</b>{% if p.id == user.id %} <span class="muted small">(you)</span>{% endif %}
+      <input form="f{{ p.id }}" type="text" name="display_name" value="{{ p.display_name or '' }}" placeholder="display name" style="margin-top:4px"></td>
+  <td><input form="f{{ p.id }}" type="email" name="email" value="{{ p.email or '' }}" placeholder="for Cloudflare sign-in"></td>
+  <td class="small"><label class="inline"><input form="f{{ p.id }}" type="checkbox" name="is_admin" {{ 'checked' if p.is_admin }}> admin</label><br>
+      <label class="inline"><input form="f{{ p.id }}" type="checkbox" name="disabled" {{ 'checked' if p.disabled }}> disabled</label></td>
+  <td class="small">{{ (p.usage / 1073741824)|round(2) }} GB used
+      {% if not p.is_admin %}<br>limit <input form="f{{ p.id }}" type="number" name="quota_gb" step="any" min="0" value="{{ p.quota_gb if p.quota_gb is not none else '' }}" placeholder="{{ default_quota }}" style="width:70px"> GB{% endif %}</td>
+  <td class="small muted">{{ p.n_accounts }} Audible acct · {{ p.n_jobs }} jobs<br>
+      {% if p.last_login %}last sign-in <span data-ts="{{ p.last_login }}"></span>{% else %}never signed in{% endif %}
+      {% if not p.pw_hash %}<br>no password set{% endif %}</td>
+  <td class="small" style="white-space:nowrap">
+    <button form="f{{ p.id }}" type="submit">Save</button>
+    <form method="post" action="/users/{{ p.id }}/invite" style="display:inline"><button class="link" type="submit">{{ 'reset password link' if p.pw_hash else 'invite link' }}</button></form>
+    {% if p.id != user.id %}<form method="post" action="/users/{{ p.id }}/delete" style="display:inline" onsubmit="if (!confirm('Delete {{ p.username }}? This removes their Audible accounts, keys, jobs and waiting downloads from BookVault.')) return false; this.deregister.value = confirm('Also deregister BookVault\'s device from their Audible account(s)?\n\nOK = deregister (recommended: the stored credentials stop working)\nCancel = leave it registered') ? '1' : ''; return true;"><input type="hidden" name="deregister"><button class="link danger" type="submit">delete</button></form>{% endif %}
+  </td>
+</tr>
+{% endfor %}
+</tbody></table></div>
+<div class="grid2">
+<div class="panel">
+  <h2>Add someone</h2>
+  <form method="post" action="/users/create">
+    <label>Username</label><input type="text" name="username" required pattern="[A-Za-z0-9][A-Za-z0-9._\-]{1,31}" placeholder="e.g. sarah">
+    <label>Email <span class="muted small">(the one they'll sign in to Cloudflare with)</span></label><input type="email" name="email">
+    <label>Display name <span class="muted small">(optional)</span></label><input type="text" name="display_name">
+    <p><label class="inline"><input type="checkbox" name="is_admin"> Admin (can use the shared libraries, change server settings and manage users)</label></p>
+    <p><button class="primary" type="submit">Add user</button></p>
+  </form>
+</div>
+<div class="panel small">
+  <h2>How it works</h2>
+  <ul class="steps">
+    <li>Each person has their own Audible accounts, ebook keys, preferences and jobs. Nobody sees anyone else's.</li>
+    <li>Only admins can send finished books into the shared libraries. Everyone else gets them on <b>Downloads</b>, kept for {{ srv_days or 'a limited number of' }} days.</li>
+    {% if cf %}<li>Cloudflare Access signs people in by email. Add their email here <b>and</b> make sure your Access policy lets that email through.</li>
+    {% else %}<li>Cloudflare Access isn't configured (<code>BV_CF_ACCESS_TEAM</code>/<code>BV_CF_ACCESS_AUD</code>), so people sign in with the password they set from their invite link.</li>{% endif %}
+    <li>As an admin you can see everyone's jobs on the Jobs page (titles only, not their files or keys).</li>
+    <li>The app never shows anyone's Audible credentials or ebook keys, but whoever runs the server can read them. Only invite people who are fine with that, and tell them how to revoke access (see the Accounts page).</li>
+  </ul>
+</div>
+</div>
+<script>document.querySelectorAll("[data-ts]").forEach(e => e.textContent = ago(+e.dataset.ts));</script>
+{% endblock %}

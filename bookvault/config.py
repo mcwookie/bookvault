@@ -28,7 +28,11 @@ class Config:
     watch_dir: Path
     work_dir: Path
     worker_token: str
-    ui_password: str
+    ui_password: str          # initial admin password (first start only)
+    admin_email: str          # initial admin email (matched against Cloudflare Access)
+    cf_access_team: str       # e.g. "myteam" or "myteam.cloudflareaccess.com"
+    cf_access_aud: str        # the Access application's AUD tag
+    encryption_key: str       # encrypts credentials at rest (secretbox.py)
     local_worker: bool
     local_concurrency: int
     host: str
@@ -41,6 +45,15 @@ class Config:
     @property
     def uploads_dir(self) -> Path:
         return self.data_dir / "uploads"
+
+    @property
+    def downloads_dir(self) -> Path:
+        """Finished books waiting to be downloaded (per user, per job)."""
+        return self.data_dir / "downloads"
+
+    @property
+    def cf_access(self) -> bool:
+        return bool(self.cf_access_team.strip() and self.cf_access_aud.strip())
 
     @property
     def keys_dir(self) -> Path:
@@ -62,7 +75,7 @@ class Config:
 
     def ensure_dirs(self) -> None:
         for d in (self.config_dir, self.data_dir, self.output_dir, self.watch_dir,
-                  self.work_dir, self.uploads_dir, self.keys_dir, self.audible_dir):
+                  self.work_dir, self.uploads_dir, self.downloads_dir, self.keys_dir, self.audible_dir):
             d.mkdir(parents=True, exist_ok=True)
         for d in (self.config_dir, self.keys_dir, self.audible_dir):
             try:
@@ -80,6 +93,10 @@ def load() -> Config:
         work_dir=Path(os.environ.get("BV_WORK_DIR", "/work")),
         worker_token=os.environ.get("BV_WORKER_TOKEN", ""),
         ui_password=os.environ.get("BV_PASSWORD", ""),
+        admin_email=os.environ.get("BV_ADMIN_EMAIL", ""),
+        cf_access_team=os.environ.get("BV_CF_ACCESS_TEAM", ""),
+        cf_access_aud=os.environ.get("BV_CF_ACCESS_AUD", ""),
+        encryption_key=os.environ.get("BV_ENCRYPTION_KEY", ""),
         local_worker=_bool("BV_LOCAL_WORKER", True),
         local_concurrency=max(1, int(os.environ.get("BV_LOCAL_CONCURRENCY", "1"))),
         host=os.environ.get("BV_HOST", "0.0.0.0"),

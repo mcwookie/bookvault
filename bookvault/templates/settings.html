@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block body %}
-<h1>Settings</h1>
+<h1>My preferences</h1>
 {% if msg %}<div class="msg ok">{{ msg }}</div>{% endif %}
 <form method="post" action="/settings">
 <div class="grid2">
@@ -26,11 +26,40 @@
   <span class="small muted">Recommended for fixed-layout books and comics, where EPUB conversion can lose layout.</span></p>
   <label>Folder template</label><input type="text" name="ebook_template" value="{{ s.ebook_template }}">
   <h2 style="margin-top:24px">Automation</h2>
-  <p><label class="inline"><input type="checkbox" name="nightly_sync" {{ 'checked' if s.nightly_sync }}> Sync Audible libraries nightly at</label>
-  <input type="time" name="nightly_sync_time" value="{{ s.nightly_sync_time }}" style="width:auto"></p>
-  <p><label class="inline"><input type="checkbox" name="nightly_auto_download" {{ 'checked' if s.nightly_auto_download }}> Automatically back up new purchases after the nightly sync</label></p>
+  <p><label class="inline"><input type="checkbox" name="nightly_auto_download" {{ 'checked' if s.nightly_auto_download }}> Automatically back up new Audible purchases after the nightly sync</label></p>
   <p><label class="inline"><input type="checkbox" name="skip_plus_catalog" {{ 'checked' if s.skip_plus_catalog }}> Skip Plus catalog titles (you don't own them) when auto-backing up and in “not backed up”</label></p>
-  <p><label class="inline"><input type="checkbox" name="watch_folder" {{ 'checked' if s.watch_folder }}> Process files dropped in the watch folder</label></p>
+  {% if is_admin %}
+  <label>Finished books go to</label>
+  <select name="default_dest">
+    <option value="library" {{ 'selected' if s.default_dest=='library' }}>The shared library folders (Audiobookshelf / ebooks)</option>
+    <option value="download" {{ 'selected' if s.default_dest=='download' }}>My Downloads page</option>
+  </select>
+  <p class="small muted">You can also choose per backup. Other users always get downloads.</p>
+  {% else %}
+  <p class="small muted">Finished books appear on your <a href="/downloads">Downloads</a> page. The folder templates decide the file and folder names inside them.</p>
+  {% endif %}
+</div>
+</div>
+<p><button class="primary" type="submit">Save my preferences</button></p>
+</form>
+
+{% if is_admin %}
+<h1 style="margin-top:32px">Server settings</h1>
+<p class="small muted">These apply to everyone. Only admins see them.</p>
+<form method="post" action="/settings">
+<input type="hidden" name="_server" value="1">
+<div class="grid2">
+<div class="panel">
+  <h2>Automation</h2>
+  <p><label class="inline"><input type="checkbox" name="nightly_sync" {{ 'checked' if srv.nightly_sync }}> Sync everyone's Audible libraries nightly at</label>
+  <input type="time" name="nightly_sync_time" value="{{ srv.nightly_sync_time }}" style="width:auto"></p>
+  <p><label class="inline"><input type="checkbox" name="watch_folder" {{ 'checked' if srv.watch_folder }}> Process files dropped in the watch folder (as you, into your default destination)</label></p>
+  <h2 style="margin-top:24px">Downloads</h2>
+  <label>Delete finished downloads after (days)</label>
+  <input type="number" name="download_retention_days" value="{{ srv.download_retention_days }}" min="1">
+  <label>Download space per user (GB, 0 = unlimited)</label>
+  <input type="number" name="user_quota_gb" value="{{ srv.user_quota_gb }}" min="0" step="any">
+  <p class="small muted">Admins have no limit. You can override it per person on the Users page. New backups are refused once someone is over their limit.</p>
 </div>
 <div class="panel">
   <h2>Workers</h2>
@@ -38,19 +67,21 @@
   {% set opts = {'any':'Any worker (first free)','local':'This server only','remote':'Prefer remote worker'} %}
   {% for key, label in [('route_audio_copy','Audiobooks, lossless copy'),('route_audio_reencode','Audiobooks, re-encode'),('route_ebook','Ebooks')] %}
   <label>{{ label }}</label>
-  <select name="{{ key }}">{% for v, t in opts.items() %}<option value="{{ v }}" {{ 'selected' if s[key]==v }}>{{ t }}</option>{% endfor %}</select>
+  <select name="{{ key }}">{% for v, t in opts.items() %}<option value="{{ v }}" {{ 'selected' if srv[key]==v }}>{{ t }}</option>{% endfor %}</select>
   {% endfor %}
   <label>Fallback: built-in worker takes “prefer remote” jobs after waiting (seconds)</label>
-  <input type="number" name="remote_grace_seconds" value="{{ s.remote_grace_seconds }}" min="0">
+  <input type="number" name="remote_grace_seconds" value="{{ srv.remote_grace_seconds }}" min="0">
   <p class="small muted">If no remote worker is online, the built-in worker takes these jobs immediately.</p>
 </div>
 <div class="panel">
   <h2>Notifications</h2>
-  <label>Discord webhook URL</label><input type="url" name="discord_webhook" value="{{ s.discord_webhook }}" placeholder="https://discord.com/api/webhooks/…">
-  <p><label class="inline"><input type="checkbox" name="notify_success" {{ 'checked' if s.notify_success }}> Notify on success</label></p>
-  <p><label class="inline"><input type="checkbox" name="notify_failure" {{ 'checked' if s.notify_failure }}> Notify on failure</label></p>
+  <label>Discord webhook URL</label><input type="url" name="discord_webhook" value="{{ srv.discord_webhook }}" placeholder="https://discord.com/api/webhooks/…">
+  <p><label class="inline"><input type="checkbox" name="notify_success" {{ 'checked' if srv.notify_success }}> Notify on success</label></p>
+  <p><label class="inline"><input type="checkbox" name="notify_failure" {{ 'checked' if srv.notify_failure }}> Notify on failure</label></p>
+  <p><label class="inline"><input type="checkbox" name="notify_other_users" {{ 'checked' if srv.notify_other_users }}> Also notify about other users' jobs and syncs</label></p>
 </div>
 </div>
-<p><button class="primary" type="submit">Save settings</button></p>
+<p><button class="primary" type="submit">Save server settings</button></p>
 </form>
+{% endif %}
 {% endblock %}

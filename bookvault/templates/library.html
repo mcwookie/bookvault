@@ -26,6 +26,9 @@
   <button type="button" onclick="selectAll(true)">Select all shown</button>
   <button type="button" onclick="selectAll(false)">Clear</button>
   <label class="inline"><input type="checkbox" id="reencode"> Re-encode to AAC (slower, for picky players)</label>
+  {% if is_admin %}<label class="inline">Send to
+    <select id="dest"><option value="library" {{ 'selected' if default_dest=='library' }}>shared library</option><option value="download" {{ 'selected' if default_dest=='download' }}>my Downloads</option></select></label>{% endif %}
+  {% if not is_admin %}<span class="small muted">Finished books appear on <a href="/downloads">Downloads</a>.</span>{% endif %}
   <span class="spacer"></span>
   <span id="selcount" class="muted small">0 selected</span>
   <button class="primary" type="button" id="queuebtn" onclick="queueSel()" disabled>Back up selected</button>
@@ -80,9 +83,11 @@ async function syncLib() {
 async function queueSel() {
   const asins = [...document.querySelectorAll(".book.sel")].map(b => b.dataset.asin);
   const reencode = document.getElementById("reencode").checked;
+  const destEl = document.getElementById("dest"), dest = destEl ? destEl.value : "download";
   try {
-    const r = await api(`/api/library/${ACCOUNT}/queue`, { body: { asins, reencode } });
+    const r = await api(`/api/library/${ACCOUNT}/queue`, { body: { asins, reencode, dest } });
     let html = `Queued ${r.created.length} job(s). <a href="/jobs">View jobs →</a>`;
+    if (dest === "download" && r.created.length) html += ` When they finish, get them from <a href="/downloads">Downloads</a>.`;
     if (r.skipped.length) html += `<div class="small">Skipped: ${r.skipped.map(s => esc(s.asin + " (" + s.reason + ")")).join(", ")}</div>`;
     flash(html);
     selectAll(false);

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BookVault · set your password</title><link rel="stylesheet" href="/static/app.css?v={{ version }}"></head>
+<body><main style="max-width:420px;margin-top:10vh">
+<div class="panel"><h1>📚 BookVault</h1>
+{% if not invitee %}
+<div class="msg err">This link has expired or was already used.</div>
+<p class="small muted">Ask the person who runs this BookVault for a new one.</p>
+{% else %}
+<p>Hi {{ invitee.display_name or invitee.username }}. Choose a password for BookVault.</p>
+<p class="small muted">Your username is <b>{{ invitee.username }}</b>{% if invitee.email %} (or sign in with {{ invitee.email }}){% endif %}.</p>
+{% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+<form method="post">
+<label>Password <span class="muted small">(at least 10 characters)</span></label>
+<input type="password" name="password" autocomplete="new-password" minlength="10" required autofocus>
+<label>Same password again</label>
+<input type="password" name="password2" autocomplete="new-password" minlength="10" required>
+<p><button class="primary" type="submit">Set password and sign in</button></p></form>
+{% endif %}
+</div>
+</main></body></html>

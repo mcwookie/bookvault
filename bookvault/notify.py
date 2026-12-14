@@ -32,8 +32,15 @@ def job_finished(job_id: int, ok: bool) -> None:
     job = jobs.get(job_id)
     if not job:
         return
+    from . import users
+    owner = users.get(job.get("user_id"))
+    if owner and not owner["is_admin"] and not settings.get("notify_other_users"):
+        return
+    who = "" if not owner or owner["is_admin"] else f" (for {users.label(owner)})"
     if ok and settings.get("notify_success"):
         outs = (job.get("result") or {}).get("outputs", [])
-        send(f"✅ **{job['title'] or job['kind']}** backed up" + (f"\n`{outs[0]}`" if outs else ""))
+        where = "ready to download" if job.get("dest") == "download" else "backed up"
+        send(f"✅ **{job['title'] or job['kind']}** {where}{who}"
+             + (f"\n`{outs[0]}`" if outs and job.get("dest") != "download" else ""))
     elif not ok and settings.get("notify_failure"):
-        send(f"❌ **{job['title'] or job['kind']}** failed: {job.get('message') or ''}")
+        send(f"❌ **{job['title'] or job['kind']}** failed{who}: {job.get('message') or ''}")

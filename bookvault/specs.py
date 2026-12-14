@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import audible_svc, jobs, keys, settings
+from . import audible_svc, downloads, jobs, keys, settings
 
 
 def _input_entries(job_id: int) -> list[dict]:
@@ -19,14 +19,15 @@ def _input_entries(job_id: int) -> list[dict]:
             for f in jobs.inputs(job_id)]
 
 
-def _audio_common(payload: dict) -> dict:
+def _audio_common(job: dict, payload: dict) -> dict:
+    uid = job["user_id"]
     return {
-        "ext": payload.get("ext") or settings.get("audio_ext"),
-        "reencode": bool(payload.get("reencode", settings.get("audio_reencode"))),
-        "bitrate": settings.get("audio_bitrate"),
-        "sidecars": bool(settings.get("audio_sidecars")),
-        "keep_original": bool(payload.get("keep_original", settings.get("audio_keep_original"))),
-        "template": settings.get("audio_template"),
+        "ext": payload.get("ext") or settings.get("audio_ext", uid),
+        "reencode": bool(payload.get("reencode", settings.get("audio_reencode", uid))),
+        "bitrate": settings.get("audio_bitrate", uid),
+        "sidecars": bool(settings.get("audio_sidecars", uid)),
+        "keep_original": bool(payload.get("keep_original", settings.get("audio_keep_original", uid))),
+        "template": settings.get("audio_template", uid),
     }
 
 
@@ -34,16 +35,22 @@ def build(job: dict) -> dict:
     kind = job["kind"]
     p = job["payload"]
     if kind == "audible":
-        return _audible(job, p)
-    if kind == "audio_file":
-        return _audio_file(job, p)
-    if kind == "ebook":
-        return _ebook(job, p)
-    raise ValueError(f"unknown job kind {kind}")
+        spec = _audible(job, p)
+    elif kind == "audio_file":
+        spec = _audio_file(job, p)
+    elif kind == "ebook":
+        spec = _ebook(job, p)
+    else:
+        raise ValueError(f"unknown job kind {kind}")
+    # where the worker writes: the shared library, or this job's download folder
+    spec["download"] = downloads.prefix(job["user_id"], job["id"]) if job["dest"] == "download" else None
+    return spec
 
 
 def _audible(job: dict, p: dict) -> dict:
     account_id, asin = p["account_id"], p["asin"]
+    if not audible_svc.owns(job["user_id"], account_id):
+        raise ValueError("this Audible account does not belong to the job's user")
     jobs.log_line(job["id"], f"requesting licence for {asin}")
     lic = audible_svc.license_for(account_id, asin)
     lib = audible_svc.library_item(account_id, asin)
@@ -58,7 +65,7 @@ def _audible(job: dict, p: dict) -> dict:
         source.update(key=lic["key"], iv=lic["iv"])
     jobs.log_line(job["id"], f"licence ok: drm={lic['drm_type']} codec={lic.get('codec')}")
     return {"kind": "audio", "source": source, "meta": meta, "chapters": lic.get("chapters") or {},
-            "cover_url": meta.get("cover_url"), **_audio_common(p)}
+            "cover_url": meta.get("cover_url"), **_audio_common(job, p)}
 
 
 def _audio_file(job: dict, p: dict) -> dict:
@@ -82,13 +89,14 @@ def _audio_file(job: dict, p: dict) -> dict:
         source.update(key=lr["key"], iv=lr["iv"])
         asin = cl.get("asin")
     else:
+        uid = job["user_id"]
         ab = None
-        if p.get("account_id"):
+        if p.get("account_id") and audible_svc.owns(uid, p["account_id"]):
             ab = audible_svc.activation_bytes(p["account_id"])
         else:
-            ab = settings.get("activation_bytes")
+            ab = settings.get("activation_bytes", uid)
             if not ab:
-                accs = audible_svc.accounts()
+                accs = audible_svc.accounts(uid)
                 if accs:
                     ab = audible_svc.activation_bytes(accs[0]["id"])
         if not ab:
@@ -103,25 +111,26 @@ def _audio_file(job: dict, p: dict) -> dict:
         m = re.search(r"\b(B0[0-9A-Z]{8}|\d{9}[\dX])\b", audio["name"])
         asin = m.group(1) if m else None
     if asin:
-        lib = audible_svc.find_by_asin(asin)
+        lib = audible_svc.find_by_asin(asin, job["user_id"])
         if lib:
             meta = audible_svc.meta_from_product(lib["raw"], asin)
     return {"kind": "audio", "source": source, "inputs": inputs, "meta": meta, "chapters": chapters,
-            "cover_url": meta.get("cover_url"), **_audio_common(p)}
+            "cover_url": meta.get("cover_url"), **_audio_common(job, p)}
 
 
 def _ebook(job: dict, p: dict) -> dict:
+    uid = job["user_id"]
     inputs = _input_entries(job["id"])
     spec = {
         "kind": "ebook",
         "inputs": inputs,
-        "dedrm": keys.dedrm_prefs(),
-        "keep_original": bool(p.get("keep_original", settings.get("ebook_keep_original"))),
-        "template": settings.get("ebook_template"),
+        "dedrm": keys.dedrm_prefs(uid),
+        "keep_original": bool(p.get("keep_original", settings.get("ebook_keep_original", uid))),
+        "template": settings.get("ebook_template", uid),
         "kobo": None,
     }
-    kdb = keys.kobo_db()
-    ids = keys.lists()["kobo_ids"]
+    kdb = keys.kobo_db(uid)
+    ids = keys.lists(uid)["kobo_ids"]
     if kdb:
-        spec["kobo"] = {"db_path": str(kdb), "db_url": f"/api/worker/jobs/{job['id']}/kobo-db", "ids": ids}
+        spec["kobo"] = {"db_url": f"/api/worker/jobs/{job['id']}/kobo-db", "ids": ids}
     return spec

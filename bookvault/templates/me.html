@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>My account</h1>
+{% if msg %}<div class="msg ok">{{ msg }}</div>{% endif %}
+{% if err %}<div class="msg err">{{ err }}</div>{% endif %}
+<div class="grid2">
+<div class="panel">
+  <h2>{{ user.display_name or user.username }}</h2>
+  <table>
+    <tr><td class="muted">Username</td><td>{{ user.username }}</td></tr>
+    <tr><td class="muted">Email</td><td>{{ user.email or '—' }}</td></tr>
+    <tr><td class="muted">Role</td><td>{{ 'Admin' if user.is_admin else 'Member' }}</td></tr>
+    <tr><td class="muted">Signed in with</td><td>{{ {'cloudflare': 'Cloudflare Access', 'password': 'password'}.get(via, '—') }}</td></tr>
+  </table>
+  {% if cf and user.email %}<p class="small muted">Through the internet address you sign in with Cloudflare as {{ user.email }}; no BookVault password is needed there.</p>{% endif %}
+  <p class="small muted">To change your email, ask an admin.</p>
+  <form method="post" action="/me/logout-everywhere"><button type="submit">Sign out on all devices</button></form>
+</div>
+<div class="panel">
+  <h2>{{ 'Change password' if user.pw_hash else 'Set a password' }}</h2>
+  <p class="small muted">A password lets you sign in on the local network (without Cloudflare).</p>
+  <form method="post" action="/me/password">
+    {% if user.pw_hash %}<label>Current password</label><input type="password" name="current" autocomplete="current-password" required>{% endif %}
+    <label>New password <span class="muted small">(at least 10 characters)</span></label>
+    <input type="password" name="password" autocomplete="new-password" minlength="10" required>
+    <label>New password again</label>
+    <input type="password" name="password2" autocomplete="new-password" minlength="10" required>
+    <p><button class="primary" type="submit">Save password</button></p>
+  </form>
+</div>
+</div>
+{% endblock %}

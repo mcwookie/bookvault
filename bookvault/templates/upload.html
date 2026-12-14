@@ -16,6 +16,8 @@
     {% if accounts|length > 1 %}<label class="inline">Account for .aax:
       <select id="account"><option value="">first linked</option>{% for a in accounts %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}</select></label>{% endif %}
     <label class="inline"><input type="checkbox" id="force"> Process again even if already backed up</label>
+    {% if is_admin %}<label class="inline">Send to
+    <select id="dest"><option value="library" {{ 'selected' if default_dest=='library' }}>shared library</option><option value="download" {{ 'selected' if default_dest=='download' }}>my Downloads</option></select></label>{% endif %}
   </div>
   <p><button class="primary" id="go" onclick="upload()" disabled>Upload and convert</button></p>
   <div class="bar hidden" id="upbar"><i style="width:0"></i></div>
@@ -36,7 +38,8 @@
   <p><b>Kobo</b>{% if not has_kobo %} <span style="color:var(--warn)">: upload Kobo.sqlite on <a href="/keys">Ebook keys</a> first</span>{% endif %}</p>
   <ul class="steps"><li>Files from the Kobo desktop <code>kepub</code> folder (UUID names, no extension), or <code>.kepub</code> files from an e-reader.</li></ul>
   <p><b>Other</b>: Adobe-protected <code>.epub</code>/<code>.pdf</code> (needs your Adobe key), LCP, DRM-free <code>.mobi</code>/<code>.azw3</code>.</p>
-  <p class="muted">Or drop files into the watch folder on the server; they are picked up automatically.</p>
+  {% if is_admin %}<p class="muted">Or drop files into the watch folder on the server; they are picked up automatically.</p>{% endif %}
+  <p class="muted">Uploads through the internet address are limited to 100 MB per upload by Cloudflare. Send big audiobook files one at a time, or use the Audible library instead.</p>
 </div>
 </div>
 <script>
@@ -56,6 +59,7 @@ function upload() {
   fd.append("reencode", document.getElementById("reencode").value);
   fd.append("force", document.getElementById("force").checked ? "1" : "");
   const acc = document.getElementById("account"); if (acc) fd.append("account_id", acc.value);
+  const dest = document.getElementById("dest"); fd.append("dest", dest ? dest.value : "download");
   const xhr = new XMLHttpRequest(), bar = document.getElementById("upbar");
   bar.classList.remove("hidden"); document.getElementById("go").disabled = true;
   xhr.upload.onprogress = e => { if (e.lengthComputable) bar.firstElementChild.style.width = (100 * e.loaded / e.total) + "%"; };
@@ -64,7 +68,8 @@ function upload() {
     let r; try { r = JSON.parse(xhr.responseText); } catch (e) { r = { detail: xhr.statusText }; }
     const out = document.getElementById("result");
     if (xhr.status !== 200) { out.innerHTML = `<div class="msg err">${esc(r.detail || "upload failed")}</div>`; return; }
-    let html = `<div class="msg ok">Created ${r.created.length} job(s). <a href="/jobs">View jobs →</a></div>`;
+    const toDl = !dest || dest.value === "download";
+    let html = `<div class="msg ok">Created ${r.created.length} job(s). <a href="/jobs">View jobs →</a>${toDl && r.created.length ? ' Finished books appear on <a href="/downloads">Downloads</a>.' : ""}</div>`;
     if (r.skipped.length) html += `<div class="msg">Skipped: ${r.skipped.map(s => esc(s.file + ": " + s.reason)).join("<br>")}</div>`;
     if (r.ignored.length) html += `<div class="msg err">Ignored: ${r.ignored.map(s => esc(s.file + ": " + s.reason)).join("<br>")}</div>`;
     out.innerHTML = html; picked = []; show(); input.value = "";

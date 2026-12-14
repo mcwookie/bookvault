@@ -42,15 +42,18 @@ function poll(fn, ms) {
 
 function jobRow(j) {
   const pct = Math.round((j.progress || 0) * 100);
+  let done = esc(j.outputs[0] || "");
+  if (j.status === "done" && j.dest === "download")
+    done = j.mine ? (j.expired ? "download deleted" : `<a href="/downloads">ready to download</a>`) : "in their downloads";
   const progress = j.status === "running"
     ? `<div class="bar" title="${pct}%"><i style="width:${pct}%"></i></div><div class="small muted">${esc(j.message || "")}</div>`
-    : `<span class="small muted">${esc(j.status === "done" ? (j.outputs[0] || "") : (j.message || ""))}</span>`;
+    : `<span class="small muted">${j.status === "done" ? done : esc(j.message || "")}</span>`;
   const actions = [];
   if (j.status === "queued" || j.status === "running") actions.push(`<button class="link" onclick="jobAction(${j.id},'cancel')">cancel</button>`);
   if (["failed", "canceled", "done"].includes(j.status)) actions.push(`<button class="link" onclick="jobAction(${j.id},'retry')">${j.status === "done" ? "redo" : "retry"}</button>`);
   return `<tr>
     <td><a href="/jobs/${j.id}">#${j.id}</a></td>
-    <td><a href="/jobs/${j.id}">${esc(j.title || j.kind)}</a><div class="small muted">${esc(j.kind)} · prefers ${esc(j.prefer)}${j.worker ? " · " + esc(j.worker) : ""}</div></td>
+    <td><a href="/jobs/${j.id}">${esc(j.title || j.kind)}</a><div class="small muted">${j.mine ? "" : "<b>" + esc(j.owner || "?") + "</b> · "}${esc(j.kind)} · prefers ${esc(j.prefer)}${j.worker ? " · " + esc(j.worker) : ""}</div></td>
     <td><span class="badge ${j.status}">${j.status}</span></td>
     <td style="width:35%">${progress}</td>
     <td class="small muted">${j.status === "queued" ? ago(j.created) : dur(j.started, j.finished)}</td>
@@ -58,6 +61,7 @@ function jobRow(j) {
 }
 
 async function jobAction(id, action) {
-  await api(`/api/jobs/${id}/${action}`, { method: "POST", body: {} });
+  try { await api(`/api/jobs/${id}/${action}`, { method: "POST", body: {} }); }
+  catch (e) { alert(e.message); return; }
   if (window.refreshJobs) window.refreshJobs();
 }

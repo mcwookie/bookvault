@@ -7,6 +7,7 @@ from __future__ import annotations
 import logging
 import os
 import platform
+import re
 import shutil
 import socket
 import tempfile
@@ -39,6 +40,7 @@ class LocalSource:
         self.name = name
         from ..config import CONFIG
         self.output_root = CONFIG.output_dir
+        self.downloads_root = CONFIG.downloads_dir
         self.work_root = CONFIG.work_dir
 
     def claim(self):
@@ -70,10 +72,17 @@ class LocalSource:
         return Path(entry["path"])
 
     def fetch_url(self, rel_url: str, local_path: str | None, dest: Path) -> Path:
-        return Path(local_path) if local_path else dest
+        if local_path:
+            return Path(local_path)
+        m = re.fullmatch(r"/api/worker/jobs/(\d+)/kobo-db", rel_url)
+        if m:  # stored encrypted: write a decrypted copy into the job's work dir
+            from .. import jobs, keys
+            dest.write_bytes(keys.read_kobo_db(jobs.get(int(m.group(1)))["user_id"]))
+            dest.chmod(0o600)
+        return dest
 
-    def put_output(self, rel: str, src: Path) -> str:
-        dest = self.output_root / rel
+    def put_output(self, rel: str, src: Path, job_id: int, download: str | None = None) -> str:
+        dest = (self.downloads_root / download / rel) if download else (self.output_root / rel)
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_name(dest.name + ".partial")
         shutil.copyfile(src, tmp)
@@ -134,8 +143,9 @@ class HttpSource:
     def fetch_url(self, rel_url: str, local_path: str | None, dest: Path) -> Path:
         return self._download(rel_url, dest)
 
-    def put_output(self, rel: str, src: Path) -> str:
-        if self.output_root:
+    def put_output(self, rel: str, src: Path, job_id: int, download: str | None = None) -> str:
+        # direct write only into the shared library; downloads always go to the server
+        if self.output_root and not download:
             dest = self.output_root / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
             tmp = dest.with_name(dest.name + ".partial")
@@ -143,7 +153,7 @@ class HttpSource:
             os.replace(tmp, dest)
             return rel
         with open(src, "rb") as f:
-            r = self.http.put("/api/worker/output", params={"path": rel}, content=f,
+            r = self.http.put("/api/worker/output", params={"path": rel, "job": job_id}, content=f,
                               timeout=httpx.Timeout(60, write=3600))
         r.raise_for_status()
         return rel
@@ -156,9 +166,10 @@ def _info() -> dict:
 # ---------------------------------------------------------------- job context
 
 class Ctx:
-    def __init__(self, source, job: dict, workdir: Path):
+    def __init__(self, source, job: dict, workdir: Path, download: str | None = None):
         self.source = source
         self.job = job
+        self.download = download  # "u<user>/j<job>" when the result is a download
         self.workdir = workdir
         self._last_beat = 0.0
         self._progress = 0.0
@@ -195,7 +206,7 @@ class Ctx:
 
     def output(self, rel: str, src: Path) -> str:
         self.progress(message=f"saving {Path(rel).name}", force=True)
-        self.source.put_output(rel, src)
+        self.source.put_output(rel, src, self.job["id"], self.download)
         self.outputs.append(rel)
         return rel
 
@@ -216,7 +227,7 @@ def process(source, claim: dict) -> None:
     job, spec = claim["job"], claim["spec"]
     source.work_root.mkdir(parents=True, exist_ok=True)
     workdir = Path(tempfile.mkdtemp(prefix=f"job{job['id']}-", dir=source.work_root))
-    ctx = Ctx(source, job, workdir)
+    ctx = Ctx(source, job, workdir, spec.get("download"))
     try:
         ctx.progress(0, "starting", force=True)
         result = _handler(spec["kind"])(spec, ctx)

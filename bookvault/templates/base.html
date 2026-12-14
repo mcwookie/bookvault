@@ -15,11 +15,13 @@
     <a href="/library" class="{{ 'on' if nav=='library' }}">Audible library</a>
     <a href="/upload" class="{{ 'on' if nav=='upload' }}">Upload</a>
     <a href="/jobs" class="{{ 'on' if nav in ('jobs','job') }}">Jobs</a>
+    <a href="/downloads" class="{{ 'on' if nav=='downloads' }}">Downloads</a>
     <a href="/accounts" class="{{ 'on' if nav=='accounts' }}">Accounts</a>
     <a href="/keys" class="{{ 'on' if nav=='keys' }}">Ebook keys</a>
     <a href="/settings" class="{{ 'on' if nav=='settings' }}">Settings</a>
+    {% if is_admin %}<a href="/users" class="{{ 'on' if nav=='users' }}">Users</a>{% endif %}
   </nav>
-  <div class="right">v{{ version }}{% if password_enabled %} · <a href="/logout">log out</a>{% endif %}</div>
+  <div class="right">{% if user %}<a href="/me" class="{{ 'on' if nav=='me' }}">{{ user.display_name or user.username }}</a>{% if can_logout %} · <a href="/logout">log out</a>{% endif %} · {% endif %}v{{ version }}</div>
 </header>
 <main>{% block body %}{% endblock %}</main>
 </body>

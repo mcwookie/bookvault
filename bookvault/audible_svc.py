@@ -21,7 +21,9 @@ import audible
 from audible.aescipher import decrypt_voucher_from_licenserequest
 from audible.activation_bytes import get_activation_bytes
 
-from . import db
+import json
+
+from . import db, secretbox
 from .config import CONFIG
 
 log = logging.getLogger(__name__)
@@ -41,13 +43,21 @@ _auth_lock = threading.Lock()
 
 # ---------------------------------------------------------------- accounts
 
-def accounts() -> list[dict]:
+def accounts(uid: int | None) -> list[dict]:
+    """A user's Audible accounts; uid=None lists every user's (scheduler only)."""
     out = []
-    for r in db.q("SELECT a.*, (SELECT COUNT(*) FROM library l WHERE l.account_id=a.id) n_items, "
-                  "(SELECT COUNT(*) FROM library l WHERE l.account_id=a.id AND backed_up_at IS NOT NULL) n_backed "
-                  "FROM accounts a ORDER BY name"):
+    sql = ("SELECT a.*, (SELECT COUNT(*) FROM library l WHERE l.account_id=a.id) n_items, "
+           "(SELECT COUNT(*) FROM library l WHERE l.account_id=a.id AND backed_up_at IS NOT NULL) n_backed "
+           "FROM accounts a")
+    rows = db.q(sql + " ORDER BY name") if uid is None else db.q(sql + " WHERE a.user_id=? ORDER BY name", (uid,))
+    for r in rows:
         out.append(dict(r))
     return out
+
+
+def owns(uid: int, account_id: int | None) -> bool:
+    return account_id is not None and db.q1("SELECT 1 FROM accounts WHERE id=? AND user_id=?",
+                                            (account_id, uid)) is not None
 
 
 def account(account_id: int) -> dict:
@@ -57,35 +67,49 @@ def account(account_id: int) -> dict:
     return dict(r)
 
 
-def _auth_path(name: str) -> Path:
-    return CONFIG.audible_dir / (re.sub(r"[^A-Za-z0-9_-]", "_", name) + ".json")
+def _auth_path(uid: int, name: str) -> Path:
+    d = CONFIG.audible_dir / f"u{int(uid)}"
+    d.mkdir(parents=True, exist_ok=True)
+    d.chmod(0o700)
+    return d / (re.sub(r"[^A-Za-z0-9_-]", "_", name) + ".json")
+
+
+def _write_auth(path: Path, auth: audible.Authenticator) -> None:
+    """Auth files are encrypted at rest (secretbox); never written in plaintext."""
+    secretbox.write(path, json.dumps(auth.to_dict()).encode())
 
 
 def load_auth(account_id: int) -> audible.Authenticator:
     acc = account(account_id)
-    return audible.Authenticator.from_file(acc["auth_file"])
+    return audible.Authenticator.from_dict(json.loads(secretbox.read(acc["auth_file"])))
 
 
 def save_auth(account_id: int, auth: audible.Authenticator) -> None:
     acc = account(account_id)
     with _auth_lock:
-        auth.to_file(acc["auth_file"], encryption=False)
-        Path(acc["auth_file"]).chmod(0o600)
+        _write_auth(Path(acc["auth_file"]), auth)
 
 
-def _register(name: str, locale: str, auth: audible.Authenticator) -> int:
-    path = _auth_path(name)
-    auth.to_file(path, encryption=False)
-    path.chmod(0o600)
-    existing = db.q1("SELECT id FROM accounts WHERE name=?", (name,))
+def device_name(account_id: int) -> str | None:
+    """The name Amazon shows for BookVault's device, for revoking it there."""
+    try:
+        return (load_auth(account_id).device_info or {}).get("device_name")
+    except Exception:  # noqa: BLE001 - informational only
+        return None
+
+
+def _register(uid: int, name: str, locale: str, auth: audible.Authenticator) -> int:
+    path = _auth_path(uid, name)
+    _write_auth(path, auth)
+    existing = db.q1("SELECT id FROM accounts WHERE user_id=? AND name=?", (uid, name))
     if existing:
         db.ex("UPDATE accounts SET locale=?, auth_file=? WHERE id=?", (locale, str(path), existing["id"]))
         return existing["id"]
-    return db.ex("INSERT INTO accounts(name, locale, auth_file, created) VALUES(?,?,?,?)",
-                 (name, locale, str(path), db.now()))
+    return db.ex("INSERT INTO accounts(user_id, name, locale, auth_file, created) VALUES(?,?,?,?,?)",
+                 (uid, name, locale, str(path), db.now()))
 
 
-def import_auth_file(name: str, data: bytes, password: str | None = None) -> int:
+def import_auth_file(uid: int, name: str, data: bytes, password: str | None = None) -> int:
     """Import an existing audible-cli / audible auth file."""
     tmp = CONFIG.audible_dir / f".import-{secrets.token_hex(4)}.json"
     tmp.write_bytes(data)
@@ -97,10 +121,10 @@ def import_auth_file(name: str, data: bytes, password: str | None = None) -> int
     if auth.device_info is None or auth.customer_info is None:
         raise ValueError("auth file has no device registration; it cannot request licences")
     locale = auth.locale.country_code if auth.locale else "us"
-    account_id = _register(name, locale, auth)
+    account_id = _register(uid, name, locale, auth)
     ab = getattr(auth, "activation_bytes", None)
     if ab:  # audible-cli caches these; saves a round trip for .aax uploads
-        db.ex("UPDATE accounts SET activation_bytes=? WHERE id=?", (ab, account_id))
+        db.ex("UPDATE accounts SET activation_bytes=? WHERE id=?", (secretbox.enc_str(ab), account_id))
     return account_id
 
 
@@ -120,8 +144,9 @@ def remove_account(account_id: int, deregister: bool) -> None:
 # ---------------------------------------------------------------- external login flow
 
 class LoginSession:
-    def __init__(self, name: str, locale: str, with_username: bool):
+    def __init__(self, uid: int, name: str, locale: str, with_username: bool):
         self.id = secrets.token_urlsafe(12)
+        self.uid = uid
         self.name = name
         self.locale = locale
         self.with_username = with_username
@@ -153,7 +178,7 @@ class LoginSession:
             auth = audible.Authenticator.from_login_external(
                 locale=self.locale, with_username=self.with_username,
                 login_url_callback=self._callback)
-            self.account_id = _register(self.name, self.locale, auth)
+            self.account_id = _register(self.uid, self.name, self.locale, auth)
             self.status = "done"
         except Exception as e:  # noqa: BLE001 - shown to user
             log.exception("audible login failed")
@@ -168,11 +193,11 @@ class LoginSession:
 _sessions: dict[str, LoginSession] = {}
 
 
-def start_login(name: str, locale: str, with_username: bool = False) -> LoginSession:
+def start_login(uid: int, name: str, locale: str, with_username: bool = False) -> LoginSession:
     for k, s in list(_sessions.items()):
         if time.time() - s.created > 1800:
             _sessions.pop(k, None)
-    s = LoginSession(name, locale, with_username)
+    s = LoginSession(uid, name, locale, with_username)
     _sessions[s.id] = s
     threading.Thread(target=s.run, daemon=True, name=f"audible-login-{s.id}").start()
     for _ in range(100):  # URL is built synchronously; wait briefly for it
@@ -182,8 +207,9 @@ def start_login(name: str, locale: str, with_username: bool = False) -> LoginSes
     return s
 
 
-def login_session(sid: str) -> LoginSession | None:
-    return _sessions.get(sid)
+def login_session(sid: str, uid: int) -> LoginSession | None:
+    s = _sessions.get(sid)
+    return s if s and s.uid == uid else None
 
 
 # ---------------------------------------------------------------- library
@@ -283,8 +309,9 @@ def library_item(account_id: int, asin: str) -> dict | None:
     return d
 
 
-def find_by_asin(asin: str) -> dict | None:
-    r = db.q1("SELECT account_id FROM library WHERE asin=? LIMIT 1", (asin,))
+def find_by_asin(asin: str, uid: int) -> dict | None:
+    r = db.q1("SELECT l.account_id FROM library l JOIN accounts a ON a.id=l.account_id "
+              "WHERE l.asin=? AND a.user_id=? LIMIT 1", (asin, uid))
     return library_item(r["account_id"], asin) if r else None
 
 
@@ -361,10 +388,10 @@ def license_for(account_id: int, asin: str) -> dict:
 def activation_bytes(account_id: int) -> str:
     acc = account(account_id)
     if acc.get("activation_bytes"):
-        return acc["activation_bytes"]
+        return secretbox.dec_str(acc["activation_bytes"])
     auth = load_auth(account_id)
     ab = get_activation_bytes(auth)
-    db.ex("UPDATE accounts SET activation_bytes=? WHERE id=?", (ab, account_id))
+    db.ex("UPDATE accounts SET activation_bytes=? WHERE id=?", (secretbox.enc_str(ab), account_id))
     return ab
 
 

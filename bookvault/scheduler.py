@@ -9,36 +9,47 @@ import shutil
 import threading
 from pathlib import Path
 
-from . import audible_svc, intake, jobs, notify, settings
+from . import audible_svc, downloads, intake, jobs, notify, settings, users
 from .config import CONFIG
 
 log = logging.getLogger(__name__)
 
 
-def sync_account(account_id: int, auto_queue: bool) -> dict:
+def sync_account(account_id: int, user: dict) -> dict:
+    """Sync one account; queue new purchases if its owner turned that on."""
+    uid = user["id"]
     res = audible_svc.sync_library(account_id)
     queued = []
-    if auto_queue and not res["first_sync"]:
-        include_plus = not settings.get("skip_plus_catalog")
+    if settings.get("nightly_auto_download", uid) and not res["first_sync"]:
+        include_plus = not settings.get("skip_plus_catalog", uid)
         want = set(res["new"]) & set(intake.not_backed_up(account_id, include_plus))
         if want:
-            queued = intake.queue_audible(account_id, sorted(want))["created"]
+            try:
+                queued = intake.queue_audible(user, account_id, sorted(want))["created"]
+            except downloads.QuotaExceeded as e:
+                log.info("auto-backup skipped for %s: %s", users.label(user), e)
     res["queued"] = queued
     return res
 
 
 def nightly() -> None:
-    for acc in audible_svc.accounts():
+    for acc in audible_svc.accounts(None):
+        user = users.get(acc["user_id"])
+        if not user or user["disabled"]:
+            continue
+        mine = bool(user["is_admin"]) or bool(settings.get("notify_other_users"))
+        who = acc["name"] if user["is_admin"] else f"{users.label(user)}/{acc['name']}"
         try:
-            res = sync_account(acc["id"], bool(settings.get("nightly_auto_download")))
-            log.info("nightly sync %s: %d items, %d new, %d queued", acc["name"], res["total"],
+            res = sync_account(acc["id"], user)
+            log.info("nightly sync %s: %d items, %d new, %d queued", who, res["total"],
                      len(res["new"]), len(res["queued"]))
-            if res["new"] and not res["first_sync"]:
-                notify.send(f"📚 Audible sync ({acc['name']}): {len(res['new'])} new title(s)"
+            if mine and res["new"] and not res["first_sync"]:
+                notify.send(f"📚 Audible sync ({who}): {len(res['new'])} new title(s)"
                             + (f", {len(res['queued'])} queued for backup" if res["queued"] else ""))
         except Exception as e:  # noqa: BLE001
-            log.exception("nightly sync failed for %s", acc["name"])
-            notify.send(f"⚠️ Audible sync failed for {acc['name']}: {e}")
+            log.exception("nightly sync failed for %s", who)
+            if mine:
+                notify.send(f"⚠️ Audible sync failed for {who}: {e}")
 
 
 _watch_sizes: dict[Path, int] = {}
@@ -76,7 +87,8 @@ def scan_watch() -> None:
             shutil.move(str(p), dest)
             _watch_sizes.pop(p, None)
             moved.append(dest)
-        res = intake.queue_files(moved)
+        admin = users.get(1) or {"id": 1, "is_admin": 1}
+        res = intake.queue_files(moved, user=admin)
         log.info("watch folder: %d job(s) from %s; skipped %s; ignored %s",
                  len(res["created"]), d, res["skipped"], res["ignored"])
         if d != root:
@@ -116,6 +128,8 @@ class Scheduler:
             try:
                 if tick % 4 == 0:
                     jobs.requeue_stale()
+                if tick % 240 == 1:  # hourly
+                    downloads.expire()
                 if settings.get("watch_folder"):
                     scan_watch()
                 if self._due():
