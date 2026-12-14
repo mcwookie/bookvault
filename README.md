@@ -124,3 +124,12 @@ Pinned components (Dockerfile build args):
 - **Audible titles delivered only with Widevine DRM** (some Dolby Atmos/spatial editions) aren't supported; those jobs fail with a clear message.
 - **ACSM files** (Adobe fulfilment tokens) aren't fulfilled. Open them in Adobe Digital Editions (or its successor) first, then upload the resulting EPUB/PDF along with your Adobe key.
 - **Kindle KFX and Kobo** paths have only been tested with synthetic data. Real-world keys haven't been exercised yet.
+
+## License
+
+BookVault is licensed under the **GNU Affero General Public License v3.0 or later**; see [LICENSE](LICENSE). It must be AGPL because it imports the AGPL-3.0 `audible` library.
+
+- `bookvault/worker/audio.py` is ported from [audible-convert.sh](https://github.com/jvanbruegge/nix-config/blob/master/scripts/audible-convert.sh) (MIT, © 2021 Jan van Brügge).
+- `bookvault/worker/kobo.py` is derived from DeDRM's Obok (GPL-3.0).
+
+Calibre, DeDRM, KFX Input and FFmpeg run as separate GPL programs inside the image. If you publish a built image, you also take on the obligation to provide their source. Details and full notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

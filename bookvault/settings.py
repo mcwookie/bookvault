@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Brian Vogle
 """User-editable preferences stored in the settings table."""
 from __future__ import annotations
 

@@ -3,6 +3,7 @@
 # One image serves both roles: `serve` (web app + built-in worker) and `worker` (remote worker).
 
 ARG DEBIAN=trixie-slim
+# SPDX-License-Identifier: AGPL-3.0-or-later
 
 # ---------------------------------------------------------------- calibre plugins
 FROM debian:${DEBIAN} AS plugins
@@ -55,6 +56,7 @@ RUN mkdir -p /opt/calibre-config \
 COPY requirements.txt /app/requirements.txt
 RUN python3 -m venv /opt/venv && pip install --no-cache-dir -r /app/requirements.txt
 COPY bookvault /app/bookvault
+COPY LICENSE THIRD_PARTY_NOTICES.md /app/
 WORKDIR /app
 
 RUN useradd -u 1000 -m -s /usr/sbin/nologin bookvault \

@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Brian Vogle
+# Portions derived from audible-convert.sh, Copyright (c) 2021 Jan van Brügge,
+# MIT License; see THIRD_PARTY_NOTICES.md.
 """Audible AAX/AAXC -> MP4/M4B. Python port of audible-convert.sh:
 decrypt with ffmpeg, add cover, chapters (Tree titles flattened) and tags."""
 from __future__ import annotations

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Brian Vogle
 """Process-level configuration, read from environment variables.
 
 User-editable preferences live in the database (see settings.py); this module

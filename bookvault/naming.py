@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Brian Vogle
 """Output path templates. Shared by server and workers (no DB access here)."""
 from __future__ import annotations
 

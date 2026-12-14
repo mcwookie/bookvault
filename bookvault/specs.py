@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Brian Vogle
 """Turn a queued job into an executable spec for a worker.
 
 A spec is plain JSON: everything a worker needs, including secrets (content

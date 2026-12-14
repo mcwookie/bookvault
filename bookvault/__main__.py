@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Brian Vogle
 """Entry point: `python -m bookvault serve` (default) or `python -m bookvault worker`."""
 from __future__ import annotations
 

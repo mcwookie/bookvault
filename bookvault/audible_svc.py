@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Brian Vogle
 """Audible account handling: external-browser login, library sync, licences.
 
 Login never sees the user's Amazon password: the app shows Amazon's sign-in

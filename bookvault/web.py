@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Brian Vogle
 """FastAPI app: web UI, UI JSON API, and the worker API."""
 from __future__ import annotations
 

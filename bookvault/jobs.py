@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Brian Vogle
 """Job queue shared by the built-in worker and remote workers.
 
 Workers *pull* jobs. A job's `prefer` field decides who may take it:

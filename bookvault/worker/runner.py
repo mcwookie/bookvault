@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Brian Vogle
 """Worker loop. Same code runs as the server's built-in worker (LocalSource)
 and as a remote worker on another machine (HttpSource)."""
 from __future__ import annotations

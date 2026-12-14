@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Derived from Obok (DeDRM_tools), Copyright (C) 2012-2023 Physisticated et al.,
+# GPL v3; see THIRD_PARTY_NOTICES.md. Distributed with BookVault under AGPL-3.0
+# section 13.
 """Kobo kepub decryption (algorithm from DeDRM's obok.py).
 
 Needs the Kobo desktop database (Kobo.sqlite) or an e-reader's

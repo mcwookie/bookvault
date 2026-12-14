@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Brian Vogle
 """Ebook DRM removal + EPUB conversion.
 
 Kindle / Adobe / LCP: import into a throw-away Calibre library with the DeDRM

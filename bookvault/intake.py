@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Brian Vogle
 """Turn library selections and uploaded files into jobs."""
 from __future__ import annotations
 
