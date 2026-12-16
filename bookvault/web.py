@@ -19,8 +19,8 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import (__version__, audible_svc, db, downloads, intake, jobs, keys, kobo_svc, naming, scheduler, secretbox,
-               settings, users)
+from . import (__version__, adobe, audible_svc, db, downloads, intake, jobs, keys, kobo_svc, naming, scheduler,
+               secretbox, settings, users)
 from .config import CONFIG
 
 log = logging.getLogger(__name__)
@@ -485,7 +485,8 @@ def accounts_page(request: Request):
 def keys_page(request: Request, msg: str = "", err: str = ""):
     uid = me(request)["id"]
     return render(request, "keys.html", files=keys.files(uid), lists=keys.lists(uid), list_labels=keys.LIST_KEYS,
-                  legacy_kobo=keys.legacy_kobo_db(uid), msg=msg, err=err, encrypted=secretbox.enabled())
+                  legacy_kobo=keys.legacy_kobo_db(uid), adept=adobe.info(uid), adept_key=adobe.KEY_NAME,
+                  msg=msg, err=err, encrypted=secretbox.enabled())
 
 
 @app.get("/settings")
@@ -533,6 +534,26 @@ async def keys_upload(request: Request, kind: str = Form(...), name: str = Form(
     except ValueError as e:
         return RedirectResponse("/keys?" + urlencode({"err": str(e)}), status_code=303)
     return RedirectResponse("/keys?msg=Key saved", status_code=303)
+
+
+@app.post("/keys/adobe-auth")
+async def keys_adobe_auth(request: Request, email: str = Form(""), password: str = Form("")):
+    uid = me(request)["id"]
+    try:
+        acc = await run_in_threadpool(adobe.create, uid, email, password)
+    except adobe.AdobeError as e:
+        return RedirectResponse("/keys?" + urlencode({"err": str(e)}), status_code=303)
+    except Exception as e:  # noqa: BLE001 - show server problems instead of a 500
+        log.exception("Adobe authorization failed for user %s", uid)
+        return RedirectResponse("/keys?" + urlencode({"err": f"Adobe authorization failed: {e}"}), status_code=303)
+    who = acc["username"] if acc["method"] != "anonymous" else "an anonymous ID"
+    return RedirectResponse("/keys?" + urlencode({"msg": f"Adobe authorization created for {who}"}), status_code=303)
+
+
+@app.post("/keys/adobe-auth/delete")
+def keys_adobe_auth_delete(request: Request):
+    adobe.delete(me(request)["id"])
+    return RedirectResponse("/keys?msg=Adobe authorization removed", status_code=303)
 
 
 @app.post("/keys/lists")
@@ -813,7 +834,8 @@ def _owned(job_id: int, worker: str) -> dict:
 async def w_claim(request: Request, worker: str = Depends(worker_auth)):
     body = await request.json() if await request.body() else {}
     jobs.touch_worker(worker, "remote", info=body.get("info"))
-    return {"claim": jobs.claim(worker, "remote")}
+    # claim builds the spec, which can call Audible or fulfill an .acsm: keep it off the event loop
+    return {"claim": await run_in_threadpool(jobs.claim, worker, "remote")}
 
 
 @app.post("/api/worker/jobs/{job_id}/heartbeat")

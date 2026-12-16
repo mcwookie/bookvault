@@ -15,7 +15,7 @@ from .config import CONFIG
 AUDIO_EXT = (".aax", ".aaxc")
 AUDIO_SIDE = (".voucher",)
 EBOOK_EXT = (".azw", ".azw3", ".azw4", ".azw8", ".kfx", ".kfx-zip", ".mobi", ".prc", ".tpz", ".azw1",
-             ".epub", ".kepub", ".pdf", ".lcpl", ".zip")
+             ".epub", ".kepub", ".pdf", ".lcpl", ".acsm", ".zip")
 
 
 def new_batch_dir() -> Path:
@@ -39,10 +39,14 @@ def _sha(path: Path) -> str:
     return h.hexdigest()
 
 
+def attach_one(job_id: int, p: Path) -> int:
+    return db.ex("INSERT INTO files(job_id, name, path, size, sha256, created) VALUES(?,?,?,?,?,?)",
+                 (job_id, p.name, str(p), p.stat().st_size, _sha(p), db.now()))
+
+
 def _attach(job_id: int, paths: list[Path]) -> None:
     for p in paths:
-        db.ex("INSERT INTO files(job_id, name, path, size, sha256, created) VALUES(?,?,?,?,?,?)",
-              (job_id, p.name, str(p), p.stat().st_size, _sha(p), db.now()))
+        attach_one(job_id, p)
 
 
 def already_backed_up(path: Path, uid: int) -> dict | None:
@@ -116,7 +120,16 @@ def queue_files(paths: list[Path], *, user: dict, dest: str | None = None, force
         if not force and (prev := already_backed_up(main, uid)):
             skipped.append({"file": main.name, "reason": f"already backed up (job {prev['job_id']})"})
             continue
-        jid = jobs.create("ebook", {}, user_id=uid, dest=dest, title=stem, prefer=jobs.route_for("ebook"))
+        title = stem
+        acsm = next((p for p in group if p.suffix.lower() == ".acsm"), None)
+        if acsm:
+            from . import adobe
+            try:
+                title = adobe.acsm_info(acsm)["title"]
+            except adobe.AdobeError as e:
+                ignored.append({"file": acsm.name, "reason": str(e)})
+                continue
+        jid = jobs.create("ebook", {}, user_id=uid, dest=dest, title=title, prefer=jobs.route_for("ebook"))
         _attach(jid, group)
         created.append(jid)
     return {"created": created, "skipped": skipped, "ignored": ignored}

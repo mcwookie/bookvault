@@ -36,7 +36,12 @@
     <li>E-ink Kindle: the <code>.azw3</code>/<code>.azw</code>/<code>.kfx</code> files copied over USB.</li>
   </ul>
   <p><b>Kobo</b>: no upload needed. {% if kobo_accounts %}Pick books on <a href="/kobo">Kobo library</a>.{% else %}<a href="/accounts#kobo">Sign in to Kobo</a>, then pick books on <a href="/kobo">Kobo library</a>.{% endif %}</p>
-  <p><b>Other</b>: Adobe-protected <code>.epub</code>/<code>.pdf</code> (needs your Adobe key), LCP, DRM-free <code>.mobi</code>/<code>.azw3</code>.</p>
+  <p><b>Adobe</b> (Google Play, some Kobo titles, eBooks.com, …)</p>
+  <ul class="steps">
+    <li>The <code>.acsm</code> file from the store: needs an <a href="/keys">Adobe authorization</a>.</li>
+    <li>Or an Adobe-protected <code>.epub</code>/<code>.pdf</code> already downloaded with Digital Editions: needs that computer's <code>adobekey.der</code>. PDFs are kept as PDF.</li>
+  </ul>
+  <p><b>Other</b>: LCP, DRM-free <code>.mobi</code>/<code>.azw3</code>.</p>
   {% if is_admin %}<p class="muted">Or drop files into the watch folder on the server; they are picked up automatically.</p>{% endif %}
   <p class="muted">Uploads through the internet address are limited to 100 MB per upload by Cloudflare. Send big audiobook files one at a time, or use the Audible library instead.</p>
 </div>

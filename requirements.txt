@@ -7,3 +7,4 @@ httpx>=0.28,<1
 audible==0.13.1
 pycryptodome>=3.20,<4
 pyjwt[crypto]>=2.8,<3
+lxml>=5,<7

@@ -18,8 +18,25 @@
   </form>
 </div>
 <div class="panel">
+  <h2>Adobe authorization (for .acsm files)</h2>
+  <p class="small muted">Lets BookVault download books from <code>.acsm</code> files itself, so you don't need Adobe Digital Editions. Stores that hand out <code>.acsm</code> files include Google Play Books, Kobo (some titles), eBooks.com and many independent shops.</p>
+  {% if adept %}
+    <div class="row small">✓ {% if adept.broken %}authorization stored, but it can't be read{% elif adept.method == 'anonymous' %}anonymous authorization{% else %}linked to <code>{{ adept.username }}</code>{% endif %}
+      <form method="post" action="/keys/adobe-auth/delete" onsubmit="return confirm('Remove the Adobe authorization? Books it downloaded stay backed up, but new .acsm files for it can\'t be fulfilled again unless it was linked to an ID.')"><button class="link danger">remove</button></form></div>
+    <p class="small muted">Its decryption key is listed below as <code>{{ adept_key }}</code>.</p>
+  {% else %}
+  <form method="post" action="/keys/adobe-auth">
+    <p class="small muted"><b>Already use Digital Editions?</b> Sign in with the same ByteBooks/Adobe ID, so .acsm files you already opened there work here too. It uses one of the ID's device activations. Your password is sent to the activation server once and not stored.</p>
+    <label>ByteBooks / Adobe ID email</label><input type="email" name="email" autocomplete="off">
+    <label>Password</label><input type="password" name="password" autocomplete="new-password">
+    <p class="small muted">Or leave both empty for an <b>anonymous</b> authorization. Each .acsm can only be downloaded by one authorization, so books already opened in Digital Editions won't work with an anonymous one.</p>
+    <p><button class="primary">Create authorization</button></p>
+  </form>
+  {% endif %}
+</div>
+<div class="panel">
   <h2>Adobe / ADE key (.der)</h2>
-  <p class="small muted">For Adobe-protected EPUB/PDF (some Kobo, Google Play, library purchases). Extract with DeDRM's <code>adobekey.py</code> on the computer where Adobe Digital Editions is authorised.</p>
+  <p class="small muted">For Adobe-protected EPUB/PDF you already downloaded with Digital Editions. Extract with DeDRM's <code>adobekey.py</code> on the computer where Digital Editions is authorised.</p>
   {% for k in files.adobe %}<div class="row small"><code>{{ k }}</code>
     <form method="post" action="/keys/delete"><input type="hidden" name="kind" value="adobe"><input type="hidden" name="name" value="{{ k }}"><button class="link danger">delete</button></form></div>{% endfor %}
   <form method="post" action="/keys/upload" enctype="multipart/form-data">

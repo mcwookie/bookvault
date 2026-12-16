@@ -2,7 +2,7 @@
 
 A self-hosted web app for backing up ebooks and audiobooks you've **bought**: it removes the DRM and saves standard files.
 
-- **Ebooks** (Kindle, Adobe ADEPT, LCP) → EPUB, using Calibre with the DeDRM and KFX Input plugins.
+- **Ebooks** (Kindle, Adobe ADEPT, LCP) → EPUB (PDFs stay PDF), using Calibre with the DeDRM and KFX Input plugins. Adobe `.acsm` files are downloaded by BookVault itself, without Adobe Digital Editions.
 - **Kobo** → EPUB, straight from your Kobo account: sign in with an activation code, pick books, done.
 - **Audiobooks** (Audible AAX/AAXC) → MP4/M4B with chapters, cover and tags. This is a Python port of `audible-convert.sh`.
 
@@ -20,7 +20,7 @@ It's **multi-user**: invite family and friends so they can back up their own pur
 - **Audible library browser**: link an account through Amazon's own sign-in page (BookVault never sees your password), sync the library, and filter by *not backed up*, *backed up* or *Plus catalog*. Select titles and back them up.
 - **Plus-catalog titles** are flagged and skipped by auto-backup. Titles Audible lists as "multi-part" are downloaded as one complete file, as Audible now delivers them.
 - **Kobo library browser**: sign in the way a Kobo e-reader does (enter a code at kobo.com/activate; BookVault never sees your password), sync the library, select books and back them up. No Kobo desktop database, MAC address or file uploads needed.
-- **File uploads**: `.aaxc` + `.voucher` (audible-cli/Libation), `.aax` (uses your account's activation bytes), Kindle files (`.azw`/`.azw3`/`.kfx`, or a zipped Kindle for PC book folder), Adobe EPUB/PDF. Files are grouped into books automatically.
+- **File uploads**: `.aaxc` + `.voucher` (audible-cli/Libation), `.aax` (uses your account's activation bytes), Kindle files (`.azw`/`.azw3`/`.kfx`, or a zipped Kindle for PC book folder), Adobe `.acsm` files or EPUB/PDF. Files are grouped into books automatically.
 - **Lossless by default**: audio is stream-copied (fast, no quality loss). Re-encoding to AAC (what `audible-convert.sh` did) is a per-job or default option.
 - **Output layout for Audiobookshelf**: `audiobooks/Author/Series/01 - Title/Title.m4b`, plus `cover.jpg`, `metadata.json`, `desc.txt` and `reader.txt`. Ebooks go to `ebooks/Author/Title.epub`. Both templates are configurable.
 - **Optional extras**: keep the encrypted Audible original plus its key, and/or the DRM-free AZW3/KFX next to the EPUB (useful for fixed-layout books).
@@ -146,11 +146,23 @@ Keys come from your own devices, extracted with DeDRM's scripts, and are uploade
 |---|---|
 | Kindle for PC/Mac | `kindlekey.k4i` from DeDRM's `kindlekey.py`, run on the machine with Kindle for PC. Newer Kindle for PC versions use DRM that DeDRM can't remove; use an older version kept from auto-updating. |
 | E-ink Kindle | The device serial number (older firmware only). Amazon removed "Download & Transfer via USB" in Feb 2025. |
-| Adobe (ADE) | `adobekey.der` from DeDRM's `adobekey.py`. |
+| Adobe `.acsm` (Google Play, some Kobo titles, eBooks.com, …) | An **Adobe authorization**, created on the Keys page. See below. |
+| Adobe EPUB/PDF already downloaded with Digital Editions | `adobekey.der` from DeDRM's `adobekey.py`. |
 
 Kobo books need no keys; see *Signing in to Kobo*.
 
 If a book still has DRM after import, the job fails with a "no matching key" message rather than saving a locked file.
+
+### Adobe `.acsm` files
+
+Many stores sell EPUB/PDF books as a small `.acsm` file. Normally Adobe Digital Editions (now run by ByteBooks) opens it and downloads the protected book. BookVault does this itself with [DeDRM's companion DeACSM](https://github.com/Leseratte10/acsm-calibre-plugin), so you can just upload the `.acsm`.
+
+On **Ebook keys → Adobe authorization**, each user creates one authorization, either way:
+
+- **Signed in with a ByteBooks / Adobe ID.** Use this if you already use Digital Editions: `.acsm` files you've already opened there still work. It uses one of that ID's device activations. The password goes to the activation server once and isn't stored.
+- **Anonymous.** Nothing to enter, but each `.acsm` can only be downloaded by one authorization, so books already opened in Digital Editions won't work. Upload those as EPUB/PDF with that computer's `adobekey.der` instead.
+
+The authorization is stored per user and encrypted like the other keys, and its decryption key appears in the Adobe key list. The download from the store always runs on the server when the job starts, so remote workers never see the authorization. Removing it only deletes it from BookVault: Adobe has no way to deregister an authorization.
 
 ## Development
 
@@ -170,6 +182,7 @@ Layout:
 - `jobs.py`: queue, claiming and routing
 - `specs.py`: builds each job's spec at claim time
 - `audible_svc.py`: login, library sync, licences
+- `adobe.py`: Adobe authorizations and `.acsm` fulfillment (DeACSM is vendored in `vendor/deacsm`)
 - `kobo_svc.py`: Kobo activation-code sign-in, library sync, downloads
 - `intake.py`: uploads and library selections → jobs
 - `scheduler.py`: nightly sync, watch folder, stale-job reaper
@@ -180,12 +193,13 @@ Pinned components (Dockerfile build args):
 - DeDRM, from noDRM master at commit `7379b45` (its last tagged release predates current Calibre)
 - KFX Input, latest from the Calibre plugin index
 - `audible==0.13.1`
+- DeACSM (vendored in `bookvault/vendor/deacsm`), from acsm-calibre-plugin commit `b4441b5` (after 0.1.1, which moved to ByteBooks' servers)
 
 ## Known limits
 
 - **Kindle** works only with files you can still obtain; see the keys table above.
 - **Audible titles delivered only with Widevine DRM** (some Dolby Atmos/spatial editions) aren't supported; those jobs fail with a clear message.
-- **ACSM files** (Adobe fulfilment tokens) aren't fulfilled. Open them in Adobe Digital Editions (or its successor) first, then upload the resulting EPUB/PDF along with your Adobe key.
+- **ACSM files** depend on ByteBooks' activation server and each store's fulfilment server accepting DeACSM. If they ever stop, upload the EPUB/PDF from Digital Editions with your `adobekey.der` instead. ACSM fulfilment is tested only against faked servers so far.
 - **Kindle KFX** has only been tested with synthetic data. Real-world keys haven't been exercised yet.
 - **Kobo** sign-in, sync and decryption are tested against a simulated Kobo store that follows kobodl's protocol; a real account hasn't been exercised yet.
 
