@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Brian Vogle
-"""Background housekeeping: stale-job reaper, nightly Audible sync, watch folder."""
+"""Background housekeeping: stale-job reaper, nightly Audible and Kobo sync, watch folder."""
 from __future__ import annotations
 
 import datetime as dt
@@ -9,7 +9,7 @@ import shutil
 import threading
 from pathlib import Path
 
-from . import audible_svc, downloads, intake, jobs, notify, settings, users
+from . import audible_svc, downloads, intake, jobs, kobo_svc, notify, settings, users
 from .config import CONFIG
 
 log = logging.getLogger(__name__)
@@ -32,7 +32,46 @@ def sync_account(account_id: int, user: dict) -> dict:
     return res
 
 
+def sync_kobo_account(account_id: int, user: dict) -> dict:
+    """Sync one Kobo account; queue new purchases if its owner turned that on."""
+    res = kobo_svc.sync_library(account_id)
+    queued = []
+    if settings.get("nightly_auto_download", user["id"]) and not res["first_sync"]:
+        want = set(res["new"]) & set(kobo_svc.not_backed_up(account_id))
+        if want:
+            try:
+                queued = intake.queue_kobo(user, account_id, sorted(want))["created"]
+            except downloads.QuotaExceeded as e:
+                log.info("Kobo auto-backup skipped for %s: %s", users.label(user), e)
+    res["queued"] = queued
+    return res
+
+
+def nightly_kobo() -> None:
+    for acc in kobo_svc.accounts(None):
+        user = users.get(acc["user_id"])
+        if not user or user["disabled"]:
+            continue
+        mine = bool(user["is_admin"]) or bool(settings.get("notify_other_users"))
+        who = acc["name"] if user["is_admin"] else f"{users.label(user)}/{acc['name']}"
+        try:
+            res = sync_kobo_account(acc["id"], user)
+            log.info("nightly Kobo sync %s: %d items, %d new, %d queued", who, res["total"],
+                     len(res["new"]), len(res["queued"]))
+            if mine and res["new"] and not res["first_sync"]:
+                notify.send(f"📚 Kobo sync ({who}): {len(res['new'])} new title(s)"
+                            + (f", {len(res['queued'])} queued for backup" if res["queued"] else ""))
+        except Exception as e:  # noqa: BLE001
+            log.exception("nightly Kobo sync failed for %s", who)
+            if mine:
+                notify.send(f"⚠️ Kobo sync failed for {who}: {e}")
+
+
 def nightly() -> None:
+    try:
+        nightly_kobo()
+    except Exception:  # noqa: BLE001 - never block the Audible sync
+        log.exception("nightly Kobo sync failed")
     for acc in audible_svc.accounts(None):
         user = users.get(acc["user_id"])
         if not user or user["disabled"]:

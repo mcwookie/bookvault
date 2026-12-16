@@ -65,9 +65,10 @@ def listing(limit: int = 200, status: str | None = None, user_id: int | None = N
     return [_row(r) for r in db.q(sql, (*params, limit))]
 
 
-def active_for_asin(account_id: int, asin: str) -> bool:
-    return db.q1("SELECT 1 FROM jobs WHERE account_id=? AND asin=? AND status IN ('queued','running')",
-                 (account_id, asin)) is not None
+def active_for_asin(account_id: int, asin: str, kind: str = "audible") -> bool:
+    """A queued/running job for this library item (asin = Kobo product id for kind 'kobo')."""
+    return db.q1("SELECT 1 FROM jobs WHERE kind=? AND account_id=? AND asin=? AND status IN ('queued','running')",
+                 (kind, account_id, asin)) is not None
 
 
 def log_line(job_id: int, line: str) -> None:
@@ -173,6 +174,9 @@ def complete(job_id: int, result: dict) -> None:
                                                   job_id, db.now()))
     if job["kind"] == "audible" and job["account_id"]:
         db.ex("UPDATE library SET backed_up_at=?, backup_path=? WHERE account_id=? AND asin=?",
+              (db.now(), outputs[0] if outputs else None, job["account_id"], job["asin"]))
+    elif job["kind"] == "kobo" and job["account_id"]:
+        db.ex("UPDATE kobo_library SET backed_up_at=?, backup_path=? WHERE account_id=? AND product_id=?",
               (db.now(), outputs[0] if outputs else None, job["account_id"], job["asin"]))
     if result.get("title") and result["title"] != job["title"]:
         db.ex("UPDATE jobs SET title=? WHERE id=?", (result["title"], job_id))

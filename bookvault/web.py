@@ -13,14 +13,14 @@ from pathlib import Path
 from urllib.parse import quote, urlencode, urlparse
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import (__version__, audible_svc, db, downloads, intake, jobs, keys, naming, scheduler, secretbox, settings,
-               users)
+from . import (__version__, audible_svc, db, downloads, intake, jobs, keys, kobo_svc, naming, scheduler, secretbox,
+               settings, users)
 from .config import CONFIG
 
 log = logging.getLogger(__name__)
@@ -129,6 +129,11 @@ def _my_job(request: Request, job_id: int) -> dict:
 def _my_account(request: Request, account_id: int) -> None:
     if not audible_svc.owns(me(request)["id"], account_id):
         raise HTTPException(404, "no such account")
+
+
+def _my_kobo(request: Request, account_id: int) -> None:
+    if not kobo_svc.owns(me(request)["id"], account_id):
+        raise HTTPException(404, "no such Kobo account")
 
 
 # ================================================================ lifecycle
@@ -317,7 +322,8 @@ def dashboard(request: Request):
     scope = None if u["is_admin"] else u["id"]
     return render(request, "dashboard.html", counts=jobs.counts(scope), workers=jobs.workers(),
                   encrypted=secretbox.enabled(),
-                  accounts=audible_svc.accounts(u["id"]), remote_enabled=bool(CONFIG.worker_token),
+                  accounts=audible_svc.accounts(u["id"]), kobo_accounts=kobo_svc.accounts(u["id"]),
+                  remote_enabled=bool(CONFIG.worker_token),
                   n_downloads=len(_download_jobs(u["id"])))
 
 
@@ -348,9 +354,42 @@ def library_page(request: Request, account: int | None = None, q: str = "", show
         d["children"] = db.loads(d["children"], [])
         d.pop("raw", None)
         items.append(d)
-    active = {r["asin"] for r in db.q("SELECT asin FROM jobs WHERE account_id=? AND status IN ('queued','running')",
-                                      (acc["id"],))}
+    active = {r["asin"] for r in db.q("SELECT asin FROM jobs WHERE kind='audible' AND account_id=? "
+                                      "AND status IN ('queued','running')", (acc["id"],))}
     return render(request, "library.html", accounts=accs, account=acc, items=items, q=q, show=show,
+                  active=active, default_dest=intake.resolve_dest(u))
+
+
+@app.get("/kobo")
+def kobo_page(request: Request, account: int | None = None, q: str = "", show: str = "all"):
+    u = me(request)
+    accs = kobo_svc.accounts(u["id"])
+    if not accs:
+        return render(request, "kobo.html", accounts=[], items=[], account=None, q=q, show=show, active=set())
+    acc = next((a for a in accs if a["id"] == account), accs[0])
+    sql = "SELECT * FROM kobo_library WHERE account_id=?"
+    params: list = [acc["id"]]
+    if q:
+        sql += " AND (title LIKE ? OR authors LIKE ? OR series_title LIKE ? OR product_id=?)"
+        params += [f"%{q}%"] * 3 + [q]
+    if show == "todo":
+        sql += " AND backed_up_at IS NULL AND is_audiobook=0 AND archived=0"
+    elif show == "done":
+        sql += " AND backed_up_at IS NOT NULL"
+    elif show == "archived":
+        sql += " AND archived=1"
+    elif show == "audio":
+        sql += " AND is_audiobook=1"
+    sql += " ORDER BY date_added DESC, title"
+    items = []
+    for r in db.q(sql, params):
+        d = dict(r)
+        d["authors"] = db.loads(d["authors"], [])
+        d.pop("raw", None)
+        items.append(d)
+    active = {r["asin"] for r in db.q("SELECT asin FROM jobs WHERE kind='kobo' AND account_id=? "
+                                      "AND status IN ('queued','running')", (acc["id"],))}
+    return render(request, "kobo.html", accounts=accs, account=acc, items=items, q=q, show=show,
                   active=active, default_dest=intake.resolve_dest(u))
 
 
@@ -358,7 +397,7 @@ def library_page(request: Request, account: int | None = None, q: str = "", show
 def upload_page(request: Request):
     u = me(request)
     return render(request, "upload.html", accounts=audible_svc.accounts(u["id"]),
-                  has_kobo=bool(keys.kobo_db(u["id"])), key_files=keys.files(u["id"]), lists=keys.lists(u["id"]),
+                  kobo_accounts=kobo_svc.accounts(u["id"]), key_files=keys.files(u["id"]), lists=keys.lists(u["id"]),
                   default_dest=intake.resolve_dest(u))
 
 
@@ -439,14 +478,14 @@ def accounts_page(request: Request):
     for a in accs:
         a["device_name"] = audible_svc.device_name(a["id"])
     return render(request, "accounts.html", accounts=accs, locales=audible_svc.LOCALES,
-                  encrypted=secretbox.enabled())
+                  kobo_accounts=kobo_svc.accounts(me(request)["id"]), encrypted=secretbox.enabled())
 
 
 @app.get("/keys")
 def keys_page(request: Request, msg: str = "", err: str = ""):
     uid = me(request)["id"]
     return render(request, "keys.html", files=keys.files(uid), lists=keys.lists(uid), list_labels=keys.LIST_KEYS,
-                  kobo=keys.kobo_db(uid), msg=msg, err=err, encrypted=secretbox.enabled())
+                  legacy_kobo=keys.legacy_kobo_db(uid), msg=msg, err=err, encrypted=secretbox.enabled())
 
 
 @app.get("/settings")
@@ -489,8 +528,6 @@ async def keys_upload(request: Request, kind: str = Form(...), name: str = Form(
             keys.add_kindle_key(uid, label, data)
         elif kind == "adobe":
             keys.add_adobe_key(uid, label, data)
-        elif kind == "kobo":
-            keys.set_kobo_db(uid, data)
         else:
             raise ValueError("unknown key type")
     except ValueError as e:
@@ -686,6 +723,73 @@ async def api_account_delete(account_id: int, request: Request):
     return {"ok": True}
 
 
+# ---------------------------------------------------------------- Kobo
+
+@app.post("/api/kobo/login")
+async def api_kobo_login(request: Request):
+    u = me(request)
+    name = ((await request.json()).get("name") or "").strip()
+    if not name:
+        raise HTTPException(400, "name required")
+    s = await run_in_threadpool(kobo_svc.start_login, u["id"], name)
+    return s.public()
+
+
+@app.get("/api/kobo/login/{sid}")
+def api_kobo_login_state(request: Request, sid: str):
+    s = kobo_svc.login_session(sid, me(request)["id"])
+    if not s:
+        raise HTTPException(404)
+    return s.public()
+
+
+@app.post("/api/kobo/login/{sid}/cancel")
+def api_kobo_login_cancel(request: Request, sid: str):
+    s = kobo_svc.login_session(sid, me(request)["id"])
+    if not s:
+        raise HTTPException(404)
+    s.cancel()
+    return {"ok": True}
+
+
+@app.post("/api/kobo/{account_id}/delete")
+def api_kobo_delete(request: Request, account_id: int):
+    _my_kobo(request, account_id)
+    kobo_svc.remove_account(account_id)
+    return {"ok": True}
+
+
+_kobo_sync_lock = threading.Lock()
+
+
+@app.post("/api/kobo/{account_id}/sync")
+def api_kobo_sync(request: Request, account_id: int):
+    _my_kobo(request, account_id)
+    if not _kobo_sync_lock.acquire(blocking=False):
+        raise HTTPException(409, "a Kobo sync is already running")
+    try:
+        res = kobo_svc.sync_library(account_id)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"sync failed: {e}") from e
+    finally:
+        _kobo_sync_lock.release()
+    return {"total": res["total"], "new": len(res["new"])}
+
+
+@app.post("/api/kobo/{account_id}/queue")
+async def api_kobo_queue(account_id: int, request: Request):
+    u = me(request)
+    _my_kobo(request, account_id)
+    body = await request.json()
+    ids = body.get("ids") or []
+    if body.get("all_todo"):
+        ids = kobo_svc.not_backed_up(account_id)
+    try:
+        return intake.queue_kobo(u, account_id, ids, dest=body.get("dest"), force=bool(body.get("force")))
+    except downloads.QuotaExceeded as e:
+        raise HTTPException(409, str(e)) from e
+
+
 # ================================================================ worker API
 
 def worker_auth(request: Request) -> str:
@@ -753,14 +857,25 @@ def w_input(job_id: int, file_id: int, worker: str = Depends(worker_auth)):
     return FileResponse(f["path"], filename=f["name"])
 
 
-@app.get("/api/worker/jobs/{job_id}/kobo-db")
-def w_kobo_db(job_id: int, worker: str = Depends(worker_auth)):
+@app.get("/api/worker/jobs/{job_id}/kobo-book")
+def w_kobo_book(job_id: int, worker: str = Depends(worker_auth)):
+    """The encrypted Kobo file, proxied so remote workers never hold Kobo tokens."""
     j = _owned(job_id, worker)
+    p = j["payload"]
+    if j["kind"] != "kobo" or j["status"] != "running" or not kobo_svc.owns(j["user_id"], p.get("account_id")):
+        raise HTTPException(404)
+    stream = kobo_svc.stream_book(p["account_id"], p["product_id"])
     try:
-        data = keys.read_kobo_db(j["user_id"])
-    except FileNotFoundError as e:
-        raise HTTPException(404) from e
-    return Response(data, media_type="application/octet-stream")
+        first = next(stream)  # surface Kobo errors as an HTTP error, not a truncated body
+    except StopIteration:
+        first = b""
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"Kobo download failed: {e}") from e
+
+    def body():
+        yield first
+        yield from stream
+    return StreamingResponse(body(), media_type="application/octet-stream")
 
 
 @app.put("/api/worker/output")

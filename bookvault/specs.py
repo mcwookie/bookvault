@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import audible_svc, downloads, jobs, keys, settings
+from . import audible_svc, downloads, jobs, keys, kobo_svc, settings
 
 
 def _input_entries(job_id: int) -> list[dict]:
@@ -40,6 +40,8 @@ def build(job: dict) -> dict:
         spec = _audio_file(job, p)
     elif kind == "ebook":
         spec = _ebook(job, p)
+    elif kind == "kobo":
+        spec = _kobo(job, p)
     else:
         raise ValueError(f"unknown job kind {kind}")
     # where the worker writes: the shared library, or this job's download folder
@@ -127,10 +129,29 @@ def _ebook(job: dict, p: dict) -> dict:
         "dedrm": keys.dedrm_prefs(uid),
         "keep_original": bool(p.get("keep_original", settings.get("ebook_keep_original", uid))),
         "template": settings.get("ebook_template", uid),
-        "kobo": None,
     }
-    kdb = keys.kobo_db(uid)
-    ids = keys.lists(uid)["kobo_ids"]
-    if kdb:
-        spec["kobo"] = {"db_url": f"/api/worker/jobs/{job['id']}/kobo-db", "ids": ids}
     return spec
+
+
+def _kobo(job: dict, p: dict) -> dict:
+    """A book from a signed-in Kobo library. The spec carries only this book's
+    unwrapped file keys; the worker fetches the encrypted file through the
+    server (book_url), which holds the account's tokens."""
+    account_id, pid = p["account_id"], p["product_id"]
+    if not kobo_svc.owns(job["user_id"], account_id):
+        raise ValueError("this Kobo account does not belong to the job's user")
+    item = kobo_svc.library_item(account_id, pid)
+    if not item:
+        raise ValueError("this book is no longer in the Kobo library (sync again)")
+    jobs.log_line(job["id"], f"requesting Kobo download for {pid}")
+    with kobo_svc.api_for(account_id) as api:
+        info = kobo_svc.download_info(api, item)
+    jobs.log_line(job["id"], f"Kobo download ok: drm={info['drm']}, {len(info['page_keys'])} encrypted file(s)")
+    return {
+        "kind": "kobo",
+        "product_id": pid,
+        "book_url": f"/api/worker/jobs/{job['id']}/kobo-book",
+        "page_keys": info["page_keys"],
+        "meta": kobo_svc.book_meta(item),
+        "template": settings.get("ebook_template", job["user_id"]),
+    }
