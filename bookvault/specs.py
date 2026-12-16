@@ -118,8 +118,31 @@ def _audio_file(job: dict, p: dict) -> dict:
             "cover_url": meta.get("cover_url"), **_audio_common(job, p)}
 
 
+def _fulfill_acsm(job: dict, p: dict) -> None:
+    """Turn an uploaded .acsm into the encrypted book, on the server, once per job.
+
+    The book is added to the job's inputs next to the .acsm (which stays first,
+    so its hash keeps working for duplicate detection). Retries reuse it.
+    """
+    files = jobs.inputs(job["id"])
+    acsm = next((f for f in files if f["name"].lower().endswith(".acsm")), None)
+    if not acsm:
+        return
+    done = p.get("fulfilled_file_id")
+    if done and any(f["id"] == done and Path(f["path"]).exists() for f in files):
+        return
+    from . import adobe, intake
+    jobs.log_line(job["id"], f"fulfilling {acsm['name']} with your Adobe authorization")
+    book = adobe.fulfill(job["user_id"], Path(acsm["path"]), Path(acsm["path"]).parent)
+    fid = intake.attach_one(job["id"], book)
+    p["fulfilled_file_id"] = fid
+    jobs.set_payload(job["id"], p)
+    jobs.log_line(job["id"], f"fulfilled: {book.name} (still Adobe-protected; DeDRM removes that next)")
+
+
 def _ebook(job: dict, p: dict) -> dict:
     uid = job["user_id"]
+    _fulfill_acsm(job, p)
     inputs = _input_entries(job["id"])
     spec = {
         "kind": "ebook",

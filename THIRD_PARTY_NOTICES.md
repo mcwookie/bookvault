@@ -45,6 +45,20 @@ Physisticated et al., licensed under the GNU General Public License v3.
 That file is distributed under GPL-3.0. Combining it with the rest of
 BookVault under the AGPL-3.0 is permitted by section 13 of both licenses.
 
+### DeACSM / acsm-calibre-plugin (GPL-3.0-or-later)
+
+`bookvault/vendor/deacsm/` contains `libadobe.py`, `libadobeAccount.py`,
+`libadobeFulfill.py`, `libpdf.py` and `customRSA.py`, unchanged, from the ACSM
+Input plugin (<https://github.com/Leseratte10/acsm-calibre-plugin>, commit
+`b4441b5`), Copyright © 2021-2026 Leseratte10, licensed under the GNU General
+Public License v3 or later (full text in `bookvault/vendor/deacsm/LICENSE`).
+It is a Python port of libgourou (LGPL-3.0) by Grégory Soutadé. Combining it
+with BookVault under the AGPL-3.0 is permitted by section 13 of both licenses.
+
+`bookvault/vendor/deacsm/customcrypto/` is derived from oscrypto and
+asn1crypto by Will Bond, MIT licensed; its notice is in
+`bookvault/vendor/deacsm/customcrypto/LICENSE`.
+
 ## Python libraries imported by BookVault
 
 | Package | License |
@@ -58,6 +72,7 @@ BookVault under the AGPL-3.0 is permitted by section 13 of both licenses.
 | itsdangerous | BSD-3-Clause |
 | python-multipart | Apache-2.0 |
 | pycryptodome | BSD-2-Clause / Public Domain |
+| lxml | BSD-3-Clause |
 
 The full license texts ship with each package in the image's virtualenv
 (`/opt/venv/lib/python3*/site-packages/*.dist-info/`).

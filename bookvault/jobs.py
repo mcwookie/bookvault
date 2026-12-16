@@ -70,6 +70,10 @@ def active_for_asin(account_id: int, asin: str) -> bool:
                  (account_id, asin)) is not None
 
 
+def set_payload(job_id: int, payload: dict) -> None:
+    db.ex("UPDATE jobs SET payload=? WHERE id=?", (db.dumps(payload), job_id))
+
+
 def log_line(job_id: int, line: str) -> None:
     db.ex("INSERT INTO job_log(job_id, ts, line) VALUES(?,?,?)", (job_id, db.now(), line[:4000]))
 

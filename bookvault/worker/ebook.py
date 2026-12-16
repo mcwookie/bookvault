@@ -4,6 +4,8 @@
 
 Kindle / Adobe / LCP: import into a throw-away Calibre library with the DeDRM
 and KFX Input plugins (DeDRM strips DRM on import), then ebook-convert to EPUB.
+PDFs stay PDF. Adobe .acsm vouchers are fulfilled on the server (adobe.py)
+before the job reaches a worker, so the worker gets the encrypted EPUB/PDF.
 Kobo kepub: decrypted directly with kobo.py.
 """
 from __future__ import annotations
@@ -27,7 +29,7 @@ CALIBRE_BIN = Path(os.environ.get("BV_CALIBRE_BIN", "/opt/calibre"))
 PRIORITY = [".kfx-zip", ".azw", ".azw3", ".azw8", ".kfx", ".mobi", ".prc", ".azw4", ".tpz", ".azw1",
             ".epub", ".kepub", ".pdf", ".lcpl"]
 FONT_OBFUSCATION = {"http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"}
-SIDE_FILES = (".res", ".md", ".voucher", ".mbp", ".mbp1", ".apnx", ".phl", ".ea", ".sdr", ".yjf", ".yjr")
+SIDE_FILES = (".acsm", ".res", ".md", ".voucher", ".mbp", ".mbp1", ".apnx", ".phl", ".ea", ".sdr", ".yjf", ".yjr")
 
 
 def _bin(name: str) -> str:
@@ -138,6 +140,13 @@ def _epub_has_drm(path: Path) -> bool:
     return False
 
 
+def _pdf_has_drm(path: Path) -> bool:
+    """Adobe ADEPT PDFs keep an EBX_HANDLER /Encrypt dictionary until DeDRM removes it."""
+    with open(path, "rb") as f:
+        data = f.read()
+    return b"EBX_HANDLER" in data
+
+
 def _calibre_path(spec: dict, ctx: Ctx, main: Path) -> tuple[Path, Path | None, dict]:
     env = _calibre_env(ctx.workdir)
     (Path(env["CALIBRE_CONFIG_DIRECTORY"]) / "plugins" / "dedrm.json").write_text(json.dumps(spec["dedrm"]))
@@ -164,6 +173,13 @@ def _calibre_path(spec: dict, ctx: Ctx, main: Path) -> tuple[Path, Path | None, 
     ctx.log("imported formats: " + ", ".join(f.suffix.lstrip(".").upper() for f in formats))
     original = formats[0] if formats else None
     epub = next((f for f in formats if f.suffix.lower() == ".epub"), None)
+    pdf = next((f for f in formats if f.suffix.lower() == ".pdf"), None)
+    if pdf and not epub:
+        # keep PDFs as PDF: converting them to EPUB loses the page layout
+        if _pdf_has_drm(pdf):
+            raise RuntimeError("DRM is still present: DeDRM had no matching key for this Adobe PDF. "
+                               "Add the right key (or an Adobe authorization) on the Keys page.")
+        return pdf, None, meta
     if epub:
         if _epub_has_drm(epub):
             raise RuntimeError("DRM is still present: DeDRM had no matching key. Add the right key on the Keys page.")
@@ -200,7 +216,7 @@ def run(spec: dict, ctx: Ctx) -> dict:
 
     ctx.progress(0.9, "saving", force=True)
     rel = naming.render(spec["template"], meta)
-    outputs = [ctx.output(rel + ".epub", epub)]
+    outputs = [ctx.output(rel + epub.suffix.lower(), epub)]
     if spec.get("keep_original") and original and original.suffix.lower() != ".epub":
         outputs.append(ctx.output(rel + original.suffix.lower(), original))
     shas = [e["sha256"] for e in spec["inputs"] if e.get("sha256")]
