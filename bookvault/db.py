@@ -132,6 +132,38 @@ CREATE TABLE IF NOT EXISTS backups (
     created REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS backups_key ON backups(kind, key);
+CREATE TABLE IF NOT EXISTS kobo_accounts (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    email TEXT,
+    auth_file TEXT NOT NULL,
+    created REAL NOT NULL,
+    last_sync REAL,
+    sync_error TEXT,
+    UNIQUE (user_id, name)
+);
+CREATE TABLE IF NOT EXISTS kobo_library (
+    account_id INTEGER NOT NULL,
+    product_id TEXT NOT NULL,
+    title TEXT,
+    subtitle TEXT,
+    authors TEXT,
+    series_title TEXT,
+    series_seq TEXT,
+    release_date TEXT,
+    date_added TEXT,
+    cover_url TEXT,
+    cover_large TEXT,
+    is_audiobook INTEGER NOT NULL DEFAULT 0,
+    archived INTEGER NOT NULL DEFAULT 0,
+    accessibility TEXT,
+    raw TEXT,
+    first_seen REAL,
+    backed_up_at REAL,
+    backup_path TEXT,
+    PRIMARY KEY (account_id, product_id)
+);
 """
 
 # Columns added after the first release; ALTERed into existing databases.
@@ -145,6 +177,7 @@ INDEXES = """
 CREATE INDEX IF NOT EXISTS jobs_user ON jobs(user_id, status);
 CREATE INDEX IF NOT EXISTS accounts_user ON accounts(user_id);
 CREATE INDEX IF NOT EXISTS backups_user ON backups(user_id, kind, key);
+CREATE INDEX IF NOT EXISTS kobo_accounts_user ON kobo_accounts(user_id);
 """
 
 

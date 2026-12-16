@@ -30,6 +30,16 @@
   {% endfor %}
   </table>
 </div>
+{% if kobo_accounts %}<div class="panel">
+  <h2>Kobo accounts</h2>
+  <table>
+  {% for a in kobo_accounts %}
+    <tr><td><a href="/kobo?account={{ a.id }}">{{ a.name }}</a></td>
+        <td>{{ a.n_backed }} / {{ a.n_items }} backed up</td>
+        <td class="small muted">{% if a.sync_error %}<span style="color:var(--bad)">sync error: {{ a.sync_error }}</span>{% elif a.last_sync %}synced <span data-ts="{{ a.last_sync }}"></span>{% else %}never synced{% endif %}</td></tr>
+  {% endfor %}
+  </table>
+</div>{% endif %}
 <script>
 const MULTI = {{ 'true' if is_admin and multiuser else 'false' }};
 document.querySelectorAll("[data-ts]").forEach(e => e.textContent = ago(+e.dataset.ts));

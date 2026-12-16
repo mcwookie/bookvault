@@ -9,7 +9,7 @@ import shutil
 from pathlib import Path
 from typing import BinaryIO
 
-from . import audible_svc, db, downloads, jobs, settings
+from . import audible_svc, db, downloads, jobs, kobo_svc, settings
 from .config import CONFIG
 
 AUDIO_EXT = (".aax", ".aaxc")
@@ -159,3 +159,36 @@ def not_backed_up(account_id: int, include_plus: bool) -> list[str]:
     if not include_plus:
         sql += " AND is_plus=0"
     return [r["asin"] for r in db.q(sql, (account_id,))]
+
+
+def queue_kobo(user: dict, account_id: int, product_ids: list[str], *, dest: str | None = None,
+               force: bool = False) -> dict:
+    uid = user["id"]
+    if not kobo_svc.owns(uid, account_id):
+        raise PermissionError("not your Kobo account")
+    dest = resolve_dest(user, dest)
+    if dest == "download":
+        downloads.check_quota(user)
+    created, skipped = [], []
+    prefer = jobs.route_for("ebook")
+    for pid in product_ids:
+        item = kobo_svc.library_item(account_id, pid)
+        if not item:
+            skipped.append({"id": pid, "reason": "not in library (sync first)"})
+            continue
+        title = item["title"] or pid
+        if item["is_audiobook"]:
+            skipped.append({"id": pid, "title": title, "reason": "Kobo audiobooks aren't supported yet"})
+            continue
+        if item["archived"]:
+            skipped.append({"id": pid, "title": title, "reason": "archived on Kobo (restore it on kobo.com)"})
+            continue
+        if jobs.active_for_asin(account_id, pid, kind="kobo"):
+            skipped.append({"id": pid, "title": title, "reason": "already queued"})
+            continue
+        if item["backed_up_at"] and not force:
+            skipped.append({"id": pid, "title": title, "reason": "already backed up"})
+            continue
+        created.append(jobs.create("kobo", {"account_id": account_id, "product_id": pid}, user_id=uid, dest=dest,
+                                   title=title, account_id=account_id, asin=pid, prefer=prefer))
+    return {"created": created, "skipped": skipped}

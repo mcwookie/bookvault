@@ -2,7 +2,8 @@
 
 A self-hosted web app for backing up ebooks and audiobooks you've **bought**: it removes the DRM and saves standard files.
 
-- **Ebooks** (Kindle, Kobo, Adobe ADEPT, LCP) → EPUB, using Calibre with the DeDRM and KFX Input plugins (Kobo kepubs are decrypted directly).
+- **Ebooks** (Kindle, Adobe ADEPT, LCP) → EPUB, using Calibre with the DeDRM and KFX Input plugins.
+- **Kobo** → EPUB, straight from your Kobo account: sign in with an activation code, pick books, done.
 - **Audiobooks** (Audible AAX/AAXC) → MP4/M4B with chapters, cover and tags. This is a Python port of `audible-convert.sh`.
 
 Everything runs in one Docker image. The server runs the web UI, the job queue and a built-in worker. A faster machine can run the same image as a **remote worker** that pulls jobs from the server.
@@ -18,11 +19,12 @@ It's **multi-user**: invite family and friends so they can back up their own pur
 - **Per-user download space limit** (default 25 GB, overridable per person). New backups are refused while someone is over it.
 - **Audible library browser**: link an account through Amazon's own sign-in page (BookVault never sees your password), sync the library, and filter by *not backed up*, *backed up* or *Plus catalog*. Select titles and back them up.
 - **Plus-catalog titles** are flagged and skipped by auto-backup. Titles Audible lists as "multi-part" are downloaded as one complete file, as Audible now delivers them.
-- **File uploads**: `.aaxc` + `.voucher` (audible-cli/Libation), `.aax` (uses your account's activation bytes), Kindle files (`.azw`/`.azw3`/`.kfx`, or a zipped Kindle for PC book folder), Kobo kepubs, Adobe EPUB/PDF. Files are grouped into books automatically.
+- **Kobo library browser**: sign in the way a Kobo e-reader does (enter a code at kobo.com/activate; BookVault never sees your password), sync the library, select books and back them up. No Kobo desktop database, MAC address or file uploads needed.
+- **File uploads**: `.aaxc` + `.voucher` (audible-cli/Libation), `.aax` (uses your account's activation bytes), Kindle files (`.azw`/`.azw3`/`.kfx`, or a zipped Kindle for PC book folder), Adobe EPUB/PDF. Files are grouped into books automatically.
 - **Lossless by default**: audio is stream-copied (fast, no quality loss). Re-encoding to AAC (what `audible-convert.sh` did) is a per-job or default option.
 - **Output layout for Audiobookshelf**: `audiobooks/Author/Series/01 - Title/Title.m4b`, plus `cover.jpg`, `metadata.json`, `desc.txt` and `reader.txt`. Ebooks go to `ebooks/Author/Title.epub`. Both templates are configurable.
 - **Optional extras**: keep the encrypted Audible original plus its key, and/or the DRM-free AZW3/KFX next to the EPUB (useful for fixed-layout books).
-- **Nightly library sync**, optionally backing up new purchases automatically.
+- **Nightly library sync** (Audible and Kobo), optionally backing up new purchases automatically.
 - **Watch folder**: files dropped into `/watch` are processed automatically.
 - **Duplicate detection** by ASIN and file hash. Re-running a backup has to be done on purpose.
 - **Job queue** with live progress, per-job logs, cancel/retry, stale-job recovery and Discord notifications.
@@ -68,9 +70,9 @@ Passwords are hashed with scrypt. Eight wrong passwords for the same username lo
 
 ### Who can see what
 
-The app never shows anyone's Audible credentials or ebook keys, to other users or to admins. **Whoever runs the server can read them**, though: BookVault has to use them unattended (nightly sync, licence requests), so it can always decrypt them. Only invite people who are OK with that. Anyone can cut BookVault off by deregistering its device in Amazon's *Manage Your Content and Devices → Devices*; the Accounts page shows the device name. When you delete a user you can deregister their devices too.
+The app never shows anyone's Audible or Kobo credentials or ebook keys, to other users or to admins. **Whoever runs the server can read them**, though: BookVault has to use them unattended (nightly sync, licence requests), so it can always decrypt them. Only invite people who are OK with that. Anyone can cut BookVault off by deregistering its device in Amazon's *Manage Your Content and Devices → Devices*; the Accounts page shows the device name. When you delete a user you can deregister their devices too.
 
-Set `BV_ENCRYPTION_KEY` (any random string, 16+ characters) to encrypt Audible auth files, ebook keys, the Kobo database and activation bytes on disk (AES-256-GCM). The key lives in `.env`, not in `/config`, so a copy of the config volume or its backup can't be read on its own. Existing plaintext files are encrypted on the next start. Keep a copy of the key: without it the stored credentials are lost (re-link the accounts and re-upload the keys). Starting with a wrong or missing key refuses to run instead of failing every job.
+Set `BV_ENCRYPTION_KEY` (any random string, 16+ characters) to encrypt Audible and Kobo sign-ins, ebook keys and activation bytes on disk (AES-256-GCM). The key lives in `.env`, not in `/config`, so a copy of the config volume or its backup can't be read on its own. Existing plaintext files are encrypted on the next start. Keep a copy of the key: without it the stored credentials are lost (re-link the accounts and re-upload the keys). Starting with a wrong or missing key refuses to run instead of failing every job.
 
 An imported audible-cli auth file shares its device with audible-cli, so deregistering it also logs out that audible-cli.
 
@@ -125,6 +127,17 @@ This registers BookVault as a device on your Audible account. Removing the accou
 
 If you already use audible-cli, you can **import its auth file** (`~/.audible/audible.json`) instead.
 
+## Signing in to Kobo
+
+**Accounts → Kobo → Get activation code**:
+1. BookVault registers itself as a Kobo device and shows a code.
+2. Open <https://www.kobo.com/activate>, sign in to Kobo if asked, and enter the code.
+3. The page finishes by itself. Open **Kobo library**, sync, select books and click **Back up selected**.
+
+The sign-in (device id, user id and tokens) is stored per user, encrypted with `BV_ENCRYPTION_KEY`, in `/config/kobo/u<user id>/`. The server downloads each book and unwraps its keys itself, so remote workers only ever get that one book's decryption keys, never the Kobo sign-in. Removing the account deletes the stored sign-in.
+
+Not supported yet: Kobo audiobooks, books Kobo only offers with Adobe DRM (download those with Adobe Digital Editions and upload the EPUB with your Adobe key), and archived books (restore them on kobo.com first, then sync).
+
 ## Ebook keys
 
 Keys come from your own devices, extracted with DeDRM's scripts, and are uploaded on the **Ebook keys** page.
@@ -133,9 +146,9 @@ Keys come from your own devices, extracted with DeDRM's scripts, and are uploade
 |---|---|
 | Kindle for PC/Mac | `kindlekey.k4i` from DeDRM's `kindlekey.py`, run on the machine with Kindle for PC. Newer Kindle for PC versions use DRM that DeDRM can't remove; use an older version kept from auto-updating. |
 | E-ink Kindle | The device serial number (older firmware only). Amazon removed "Download & Transfer via USB" in Feb 2025. |
-| Kobo desktop | `Kobo.sqlite`, plus the MAC address of the PC running Kobo desktop. Upload the files from its `kepub` folder. |
-| Kobo e-reader | `.kobo/KoboReader.sqlite`, plus the device serial. |
 | Adobe (ADE) | `adobekey.der` from DeDRM's `adobekey.py`. |
+
+Kobo books need no keys; see *Signing in to Kobo*.
 
 If a book still has DRM after import, the job fails with a "no matching key" message rather than saving a locked file.
 
@@ -157,6 +170,7 @@ Layout:
 - `jobs.py`: queue, claiming and routing
 - `specs.py`: builds each job's spec at claim time
 - `audible_svc.py`: login, library sync, licences
+- `kobo_svc.py`: Kobo activation-code sign-in, library sync, downloads
 - `intake.py`: uploads and library selections → jobs
 - `scheduler.py`: nightly sync, watch folder, stale-job reaper
 - `worker/`: `runner.py` (local and remote worker loop), `audio.py`, `ebook.py`, `kobo.py`
@@ -172,13 +186,14 @@ Pinned components (Dockerfile build args):
 - **Kindle** works only with files you can still obtain; see the keys table above.
 - **Audible titles delivered only with Widevine DRM** (some Dolby Atmos/spatial editions) aren't supported; those jobs fail with a clear message.
 - **ACSM files** (Adobe fulfilment tokens) aren't fulfilled. Open them in Adobe Digital Editions (or its successor) first, then upload the resulting EPUB/PDF along with your Adobe key.
-- **Kindle KFX and Kobo** paths have only been tested with synthetic data. Real-world keys haven't been exercised yet.
+- **Kindle KFX** has only been tested with synthetic data. Real-world keys haven't been exercised yet.
+- **Kobo** sign-in, sync and decryption are tested against a simulated Kobo store that follows kobodl's protocol; a real account hasn't been exercised yet.
 
 ## License
 
 BookVault is licensed under the **GNU Affero General Public License v3.0 or later**; see [LICENSE](LICENSE). It must be AGPL because it imports the AGPL-3.0 `audible` library.
 
 - `bookvault/worker/audio.py` is ported from [audible-convert.sh](https://github.com/jvanbruegge/nix-config/blob/master/scripts/audible-convert.sh) (MIT, © 2021 Jan van Brügge).
-- `bookvault/worker/kobo.py` is derived from DeDRM's Obok (GPL-3.0).
+- `bookvault/kobo_svc.py` and `bookvault/worker/kobo.py` follow the Kobo store protocol as implemented by [kobodl](https://github.com/subdavis/kobo-book-downloader) (Unlicense).
 
 Calibre, DeDRM, KFX Input and FFmpeg run as separate GPL programs inside the image. If you publish a built image, you also take on the obligation to provide their source. Details and full notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

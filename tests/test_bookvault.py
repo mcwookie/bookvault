@@ -1,21 +1,17 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Brian Vogle
-import base64
-import hashlib
 import json
 import os
 import shutil
-import sqlite3
 import subprocess
 import zipfile
 from pathlib import Path
 
 import pytest
-from Crypto.Cipher import AES
 
 from bookvault import db, intake, jobs, naming, settings
 from bookvault.config import CONFIG
-from bookvault.worker import audio, kobo, runner
+from bookvault.worker import audio, runner
 
 HAVE_FFMPEG = shutil.which("ffmpeg") is not None
 ADMIN = {"id": 1, "is_admin": 1}
@@ -50,54 +46,6 @@ def test_flatten_and_ffmetadata_escaping():
     assert "title=A\\=B\\; C\\#" in txt
     assert "description=line1\\\nline2" in txt
     assert txt.count("[CHAPTER]") == 3 and "START=1000\nEND=3000" in txt
-
-
-# ---------------------------------------------------------------- kobo
-
-def _pad(b):
-    n = 16 - len(b) % 16
-    return b + bytes([n]) * n
-
-
-def _make_kobo(tmp: Path, mac: str):
-    userid = "user-123"
-    vol = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"
-    uk = bytes.fromhex(hashlib.sha256((hashlib.sha256(("88b3a2e13" + mac).encode()).hexdigest() + userid)
-                                      .encode()).hexdigest()[32:])
-    page_key = os.urandom(16)
-    xhtml = b'<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><body>Hello</body></html>'
-    enc = AES.new(page_key, AES.MODE_ECB).encrypt(_pad(xhtml))
-    ekey = base64.b64encode(AES.new(uk, AES.MODE_ECB).encrypt(page_key)).decode()
-    book = tmp / vol
-    with zipfile.ZipFile(book, "w") as z:
-        z.writestr("mimetype", "application/epub+zip")
-        z.writestr("META-INF/container.xml", '<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>')
-        z.writestr("OEBPS/content.opf", '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf"><manifest><item id="c" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest></package>')
-        z.writestr("OEBPS/ch1.xhtml", enc)
-    dbp = tmp / "Kobo.sqlite"
-    c = sqlite3.connect(dbp)
-    c.executescript("CREATE TABLE user(UserID TEXT); CREATE TABLE content_keys(volumeid TEXT, elementid TEXT, elementkey TEXT);"
-                    "CREATE TABLE content(ContentID TEXT, Title TEXT, Attribution TEXT, Series TEXT, SeriesNumber TEXT);")
-    c.execute("INSERT INTO user VALUES(?)", (userid,))
-    c.execute("INSERT INTO content_keys VALUES(?,?,?)", (vol, "OEBPS/ch1.xhtml", ekey))
-    c.execute("INSERT INTO content VALUES(?,?,?,?,?)", (vol, "Kobo Test", "Jane Doe", None, None))
-    c.commit()
-    c.close()
-    return book, dbp, xhtml
-
-
-def test_kobo_decrypt_roundtrip(tmp_path):
-    mac = "AA:BB:CC:DD:EE:FF"
-    book, dbp, xhtml = _make_kobo(tmp_path, mac)
-    assert kobo.is_kobo_candidate(book)
-    out = tmp_path / "out.epub"
-    with pytest.raises(kobo.KoboError):
-        kobo.decrypt(dbp, ["11:22:33:44:55:66"], book, out)
-    info = kobo.decrypt(dbp, ["11:22:33:44:55:66", mac], book, out)
-    assert info["title"] == "Kobo Test" and info["authors"] == ["Jane Doe"]
-    with zipfile.ZipFile(out) as z:
-        assert z.namelist()[0] == "mimetype"
-        assert z.read("OEBPS/ch1.xhtml") == xhtml
 
 
 # ---------------------------------------------------------------- queue routing

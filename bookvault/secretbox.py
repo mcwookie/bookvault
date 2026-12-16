@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Brian Vogle
-"""Encryption at rest for credentials: Audible auth files, ebook keys,
-activation bytes.
+"""Encryption at rest for credentials: Audible and Kobo auth files, ebook
+keys, activation bytes.
 
 The key comes from BV_ENCRYPTION_KEY (kept in .env, outside the /config
 volume), so a copy of the volume or a backup of it is useless on its own.
@@ -124,7 +124,7 @@ def check_key() -> None:
 
 
 def _secret_files() -> list[Path]:
-    out = [p for p in CONFIG.audible_dir.rglob("*.json") if p.is_file()]
+    out = [p for d in (CONFIG.audible_dir, CONFIG.kobo_dir) for p in d.rglob("*.json") if p.is_file()]
     for p in CONFIG.keys_dir.rglob("*"):
         if p.is_file() and p.parent != CONFIG.keys_dir:
             out.append(p)

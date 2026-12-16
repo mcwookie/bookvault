@@ -35,8 +35,7 @@
     <li>Kindle for PC/Mac: upload all files in the book's folder (<code>B0…_EBOK.azw</code>, <code>.azw.res</code>, <code>.md</code>, …) or a <code>.zip</code> of the folder.</li>
     <li>E-ink Kindle: the <code>.azw3</code>/<code>.azw</code>/<code>.kfx</code> files copied over USB.</li>
   </ul>
-  <p><b>Kobo</b>{% if not has_kobo %} <span style="color:var(--warn)">: upload Kobo.sqlite on <a href="/keys">Ebook keys</a> first</span>{% endif %}</p>
-  <ul class="steps"><li>Files from the Kobo desktop <code>kepub</code> folder (UUID names, no extension), or <code>.kepub</code> files from an e-reader.</li></ul>
+  <p><b>Kobo</b>: no upload needed. {% if kobo_accounts %}Pick books on <a href="/kobo">Kobo library</a>.{% else %}<a href="/accounts#kobo">Sign in to Kobo</a>, then pick books on <a href="/kobo">Kobo library</a>.{% endif %}</p>
   <p><b>Other</b>: Adobe-protected <code>.epub</code>/<code>.pdf</code> (needs your Adobe key), LCP, DRM-free <code>.mobi</code>/<code>.azw3</code>.</p>
   {% if is_admin %}<p class="muted">Or drop files into the watch folder on the server; they are picked up automatically.</p>{% endif %}
   <p class="muted">Uploads through the internet address are limited to 100 MB per upload by Cloudflare. Send big audiobook files one at a time, or use the Audible library instead.</p>

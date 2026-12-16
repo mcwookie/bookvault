@@ -36,14 +36,15 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Obok / DeDRM_tools (GPL-3.0)
+### kobodl (Unlicense)
 
-`bookvault/worker/kobo.py` implements Kobo kepub decryption following
-`Obok_plugin/obok/obok.py` from DeDRM_tools
-(<https://github.com/noDRM/DeDRM_tools>), Copyright © 2012-2023
-Physisticated et al., licensed under the GNU General Public License v3.
-That file is distributed under GPL-3.0. Combining it with the rest of
-BookVault under the AGPL-3.0 is permitted by section 13 of both licenses.
+`bookvault/kobo_svc.py` (activation-code sign-in, library sync, downloads)
+and `bookvault/worker/kobo.py` (KDRM decryption) follow the Kobo store
+protocol as implemented by kobodl
+(<https://github.com/subdavis/kobo-book-downloader>), which is released
+into the public domain under the Unlicense. kobodl's own decryption is in
+turn based on obok.py by Physisticated. BookVault's code is a fresh
+implementation and is licensed under the AGPL-3.0.
 
 ## Python libraries imported by BookVault
 

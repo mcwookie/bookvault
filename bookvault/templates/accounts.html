@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block body %}
-<h1>Audible accounts</h1>
+<h1>Accounts</h1>
+<h2>Audible</h2>
 {% if accounts %}
 <div class="panel" style="padding:0"><table>
 <thead><tr><th>Name</th><th>Marketplace</th><th>Device name at Amazon</th><th>Library</th><th></th></tr></thead><tbody>
@@ -52,8 +53,85 @@
   <div id="importmsg"></div>
 </div>
 </div>
+<h2 id="kobo" style="margin-top:28px">Kobo</h2>
+{% if kobo_accounts %}
+<div class="panel" style="padding:0"><table>
+<thead><tr><th>Name</th><th>Kobo account</th><th>Library</th><th>Last sync</th><th></th></tr></thead><tbody>
+{% for a in kobo_accounts %}
+<tr><td><a href="/kobo?account={{ a.id }}">{{ a.name }}</a></td><td class="small">{{ a.email or '—' }}</td><td>{{ a.n_items }} books, {{ a.n_backed }} backed up</td>
+<td class="small muted">{% if a.sync_error %}<span style="color:var(--bad)">error</span>{% elif a.last_sync %}<span data-ts="{{ a.last_sync }}"></span>{% else %}never{% endif %}</td>
+<td><button class="link danger" onclick="removeKobo({{ a.id }}, '{{ a.name|e }}')">remove</button></td></tr>
+{% endfor %}</tbody></table></div>
+{% endif %}
+<div class="grid2">
+<div class="panel">
+  <h2>Sign in to Kobo (activation code)</h2>
+  <p class="small muted">This works like setting up a Kobo e-reader. BookVault shows a code; you enter it on Kobo's website while signed in to your Kobo account. BookVault never sees your password.</p>
+  <div id="k1">
+    <label>Name for this account</label><input type="text" id="kname" placeholder="e.g. my-kobo">
+    <p><button class="primary" onclick="startKobo()">Get activation code</button></p>
+  </div>
+  <div id="k2" class="hidden">
+    <ol class="steps">
+      <li>Open <a href="https://www.kobo.com/activate" target="_blank" rel="noopener">kobo.com/activate ↗</a> and sign in if Kobo asks.</li>
+      <li>Enter this code:<div class="kobo-code" id="kcode"></div></li>
+      <li>Leave this page open. It finishes by itself once Kobo accepts the code (the code expires after 15 minutes).</li>
+    </ol>
+    <p><button onclick="cancelKobo()">Cancel</button></p>
+  </div>
+  <div id="kobomsg"></div>
+</div>
+<div class="panel small">
+  <h2>Who can use your Kobo sign-in</h2>
+  <ul class="steps">
+    <li>Signing in registers BookVault as a device on your Kobo account. BookVault stores that device's credentials {% if encrypted %}encrypted{% else %}<b>unencrypted</b>{% endif %} on the server and uses them only to list your library and download the books you pick.</li>
+    <li>Other BookVault users can't see or use them. <b>Whoever runs this server can</b>, because the server has to use them unattended (nightly sync). Only sign in if you trust them.</li>
+    <li>Removing the account here deletes the stored credentials. Kobo audiobooks and books Kobo only offers with Adobe DRM can't be backed up from here yet.</li>
+  </ul>
+</div>
+</div>
 <script>
-let SID = null;
+let SID = null, KSID = null, KSTOP = false;
+document.querySelectorAll("[data-ts]").forEach(e => e.textContent = ago(+e.dataset.ts));
+async function startKobo() {
+  const name = document.getElementById("kname").value.trim();
+  if (!name) return msg("kobomsg", "Enter a name first.", "err");
+  try {
+    let s = await api("/api/kobo/login", { body: { name } });
+    KSID = s.id; KSTOP = false;
+    for (let i = 0; !s.code && s.status === "starting" && i < 30; i++) { await new Promise(r => setTimeout(r, 500)); s = await api("/api/kobo/login/" + KSID); }
+    if (s.status === "error") return msg("kobomsg", esc(s.error), "err");
+    if (!s.code) return msg("kobomsg", "Kobo didn't return an activation code. Try again.", "err");
+    document.getElementById("kcode").textContent = s.code;
+    document.getElementById("k1").classList.add("hidden");
+    document.getElementById("k2").classList.remove("hidden");
+    document.getElementById("kobomsg").innerHTML = "";
+    while (!KSTOP) {
+      await new Promise(r => setTimeout(r, 3000));
+      s = await api("/api/kobo/login/" + KSID);
+      if (s.status === "registering") msg("kobomsg", "Code accepted, finishing sign-in…");
+      if (s.status === "done") {
+        document.getElementById("k2").classList.add("hidden");
+        return msg("kobomsg", `Signed in! <a href="/kobo?account=${s.account_id}">Open the Kobo library and sync →</a>`);
+      }
+      if (s.status === "error" || s.status === "canceled") break;
+    }
+    document.getElementById("k2").classList.add("hidden");
+    document.getElementById("k1").classList.remove("hidden");
+    if (s.status === "error") msg("kobomsg", esc(s.error), "err");
+  } catch (e) { msg("kobomsg", esc(e.message), "err"); }
+}
+async function cancelKobo() {
+  KSTOP = true;
+  if (KSID) { try { await api(`/api/kobo/login/${KSID}/cancel`, { method: "POST", body: {} }); } catch (e) { /* gone */ } }
+  document.getElementById("k2").classList.add("hidden");
+  document.getElementById("k1").classList.remove("hidden");
+}
+async function removeKobo(id, name) {
+  if (!confirm(`Remove ${name} from BookVault? Its stored Kobo sign-in is deleted. Backed-up files are kept.`)) return;
+  await api(`/api/kobo/${id}/delete`, { method: "POST", body: {} });
+  location.reload();
+}
 function msg(id, html, cls = "ok") { document.getElementById(id).innerHTML = `<div class="msg ${cls}">${html}</div>`; }
 async function startLogin() {
   const name = document.getElementById("name").value.trim();

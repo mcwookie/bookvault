@@ -5,9 +5,11 @@
 Each user has their own keys. Layout under /config/keys/u<user id>/:
   kindle/<name>.k4i     Kindle for PC/Mac key (JSON, from DeDRM's kindlekey.py)
   adobe/<name>.der      Adobe/ADE key (from DeDRM's adobekey.py)
-  kobo/Kobo.sqlite      Kobo desktop (or KoboReader.sqlite from an e-reader)
-  lists.json            e-ink Kindle serials, Kindle PIDs, Kobo MACs/serials,
-                        LCP passphrases
+  lists.json            e-ink Kindle serials, Kindle PIDs, LCP passphrases
+
+Kobo books no longer need keys: they come from the signed-in Kobo library
+(kobo_svc.py). Older installs may still hold an uploaded kobo/Kobo.sqlite,
+which the Keys page offers to delete.
 """
 from __future__ import annotations
 
@@ -22,7 +24,6 @@ from .config import CONFIG
 LIST_KEYS = {
     "kindle_serials": "E-ink Kindle serial numbers",
     "kindle_pids": "Mobipocket / Kindle PIDs",
-    "kobo_ids": "Kobo desktop MAC addresses or Kobo e-reader serials",
     "lcp_passphrases": "Readium LCP passphrases",
 }
 
@@ -74,9 +75,6 @@ def save_lists(uid: int, data: dict[str, list[str]]) -> None:
     clean = {}
     for k in LIST_KEYS:
         vals = [v.strip() for v in data.get(k, []) if v and v.strip()]
-        if k == "kobo_ids":
-            vals = [v.upper().replace("-", ":") if re.fullmatch(r"([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}", v) else v
-                    for v in vals]
         clean[k] = list(dict.fromkeys(vals))
     secretbox.write(_root(uid) / "lists.json", json.dumps(clean, indent=2).encode())
 
@@ -94,22 +92,9 @@ def add_adobe_key(uid: int, name: str, data: bytes) -> None:
     secretbox.write(_dir(uid, "adobe") / (_name(name) + ".der"), data)
 
 
-def set_kobo_db(uid: int, data: bytes) -> None:
-    if not data.startswith(b"SQLite format 3"):
-        raise ValueError("not an SQLite database")
-    secretbox.write(_dir(uid, "kobo") / "Kobo.sqlite", data)
-
-
-def kobo_db(uid: int) -> Path | None:
-    p = _root(uid) / "kobo" / "Kobo.sqlite"
-    return p if p.exists() else None
-
-
-def read_kobo_db(uid: int) -> bytes:
-    p = kobo_db(uid)
-    if not p:
-        raise FileNotFoundError("no Kobo database uploaded")
-    return secretbox.read(p)
+def legacy_kobo_db(uid: int) -> bool:
+    """A Kobo.sqlite uploaded before Kobo sign-in replaced it (no longer used)."""
+    return (_root(uid) / "kobo" / "Kobo.sqlite").exists()
 
 
 def files(uid: int) -> dict[str, list[str]]:
@@ -121,7 +106,7 @@ def files(uid: int) -> dict[str, list[str]]:
 
 def delete(uid: int, kind: str, name: str) -> None:
     if kind == "kobo":
-        (_root(uid) / "kobo" / "Kobo.sqlite").unlink(missing_ok=True)
+        shutil.rmtree(_root(uid) / "kobo", ignore_errors=True)
         return
     ext = {"kindle": ".k4i", "adobe": ".der"}[kind]
     (_dir(uid, kind) / (_name(name) + ext)).unlink(missing_ok=True)
