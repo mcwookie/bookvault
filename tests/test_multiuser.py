@@ -9,6 +9,7 @@ import shutil
 import sqlite3
 import time
 import zipfile
+from pathlib import Path
 from urllib.parse import unquote
 
 import pytest
@@ -369,15 +370,15 @@ def test_credentials_encrypted_on_disk_and_migrated(enc):
     legacy_auth.write_text(json.dumps({"refresh_token": "Atnr|plain"}))
     lists = CONFIG.keys_dir / "u1" / "lists.json"
     lists.parent.mkdir(parents=True)
-    lists.write_text(json.dumps({"kobo_ids": ["AA:BB:CC:DD:EE:FF"]}))
+    lists.write_text(json.dumps({"kindle_serials": ["B0SERIAL123"]}))
     acc = db.ex("INSERT INTO accounts(user_id, name, locale, auth_file, activation_bytes, created) "
                 "VALUES(1,'enc-test','us',?,'deadbeef',?)", (str(legacy_auth), db.now()))
     assert enc.migrate() == 3
     assert enc.migrate() == 0  # idempotent
-    assert b"Atnr" not in legacy_auth.read_bytes() and b"AA:BB" not in lists.read_bytes()
+    assert b"Atnr" not in legacy_auth.read_bytes() and b"B0SERIAL" not in lists.read_bytes()
     assert db.q1("SELECT activation_bytes FROM accounts WHERE id=?", (acc,))["activation_bytes"].startswith("enc1:")
     assert audible_svc.activation_bytes(acc) == "deadbeef"
-    assert keys.lists(1)["kobo_ids"] == ["AA:BB:CC:DD:EE:FF"]
+    assert keys.lists(1)["kindle_serials"] == ["B0SERIAL123"]
 
     # new writes go straight to disk encrypted
     class FakeAuth:
@@ -389,9 +390,14 @@ def test_credentials_encrypted_on_disk_and_migrated(enc):
     keys.add_kindle_key(1, "pc", json.dumps({"DSN": "topsecret"}).encode())
     k4i = CONFIG.keys_dir / "u1" / "kindle" / "pc.k4i"
     assert b"topsecret" not in k4i.read_bytes() and keys.dedrm_prefs(1)["kindlekeys"]["pc"]["DSN"] == "topsecret"
-    keys.set_kobo_db(1, b"SQLite format 3\0" + b"x" * 100)
-    assert not (CONFIG.keys_dir / "u1" / "kobo" / "Kobo.sqlite").read_bytes().startswith(b"SQLite")
-    assert keys.read_kobo_db(1).startswith(b"SQLite format 3")
+    from bookvault import kobo_svc
+    kid = kobo_svc._register(1, "enc-kobo", {"DeviceId": "d" * 64, "UserId": "u1", "AccessToken": "kobo-secret-token"})
+    kfile = Path(kobo_svc.account(kid)["auth_file"])
+    assert kfile.parent == CONFIG.kobo_dir / "u1"
+    assert b"kobo-secret-token" not in kfile.read_bytes()
+    assert kobo_svc.load_creds(kid)["AccessToken"] == "kobo-secret-token"
+    kobo_svc.remove_account(kid)
+    assert not kfile.exists()
     settings.set("activation_bytes", "cafebabe", 1)
     assert "cafebabe" not in db.q1("SELECT value FROM user_settings WHERE user_id=1 AND key='activation_bytes'")["value"]
     assert settings.get("activation_bytes", 1) == "cafebabe"

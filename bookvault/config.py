@@ -63,6 +63,10 @@ class Config:
     def audible_dir(self) -> Path:
         return self.config_dir / "audible"
 
+    @property
+    def kobo_dir(self) -> Path:
+        return self.config_dir / "kobo"
+
     def secret_key(self) -> str:
         """Session-signing key, generated once and persisted."""
         p = self.config_dir / ".secret_key"
@@ -75,9 +79,10 @@ class Config:
 
     def ensure_dirs(self) -> None:
         for d in (self.config_dir, self.data_dir, self.output_dir, self.watch_dir,
-                  self.work_dir, self.uploads_dir, self.downloads_dir, self.keys_dir, self.audible_dir):
+                  self.work_dir, self.uploads_dir, self.downloads_dir, self.keys_dir, self.audible_dir,
+                  self.kobo_dir):
             d.mkdir(parents=True, exist_ok=True)
-        for d in (self.config_dir, self.keys_dir, self.audible_dir):
+        for d in (self.config_dir, self.keys_dir, self.audible_dir, self.kobo_dir):
             try:
                 d.chmod(0o700)
             except OSError:

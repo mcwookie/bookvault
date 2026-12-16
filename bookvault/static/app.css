@@ -75,3 +75,6 @@ pre.log { background: #111; color: #d8d8d8; padding: 12px; border-radius: 8px; m
 code { font-family: var(--mono); font-size: 13px; background: var(--bg); padding: 1px 5px; border-radius: 4px; }
 .steps { padding-left: 20px; } .steps li { margin: 6px 0; }
 .hidden { display: none !important; }
+.books.ebooks .book img, .books.ebooks .book .nocover { aspect-ratio: 2 / 3; }
+.book.off { cursor: default; opacity: .55; }
+.kobo-code { font-size: 34px; font-weight: 700; letter-spacing: 4px; font-family: ui-monospace, monospace; margin: 6px 0; }

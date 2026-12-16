@@ -168,17 +168,20 @@ def delete(uid: int, deregister: bool = False) -> None:
     u = get(uid)
     if not u:
         return
-    from . import audible_svc, downloads, jobs
+    from . import audible_svc, downloads, jobs, kobo_svc
     if u["is_admin"] and (db.q1("SELECT COUNT(*) n FROM users WHERE is_admin=1 AND disabled=0")["n"] or 0) <= 1:
         raise UserError("Can't delete the last admin")
     for j in db.q("SELECT id FROM jobs WHERE user_id=? AND status IN ('queued','running')", (uid,)):
         jobs.cancel(j["id"])
     for a in db.q("SELECT id FROM accounts WHERE user_id=?", (uid,)):
         audible_svc.remove_account(a["id"], deregister=deregister)
+    for a in db.q("SELECT id FROM kobo_accounts WHERE user_id=?", (uid,)):
+        kobo_svc.remove_account(a["id"])
     jobs.clear_finished(uid, include_downloads=True)
     downloads.delete_user(uid)
     shutil.rmtree(CONFIG.keys_dir / f"u{uid}", ignore_errors=True)
     shutil.rmtree(CONFIG.audible_dir / f"u{uid}", ignore_errors=True)
+    shutil.rmtree(CONFIG.kobo_dir / f"u{uid}", ignore_errors=True)
     for t in ("jobs", "backups", "user_settings"):
         db.ex(f"DELETE FROM {t} WHERE user_id=?", (uid,))
     db.ex("DELETE FROM users WHERE id=?", (uid,))

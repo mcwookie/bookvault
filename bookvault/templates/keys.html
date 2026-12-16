@@ -47,23 +47,17 @@
   </form>
 </div>
 <div class="panel">
-  <h2>Kobo database</h2>
-  <p class="small muted">Kobo desktop: <code>%LOCALAPPDATA%\Kobo\Kobo Desktop Edition\Kobo.sqlite</code> (Windows) or <code>~/Library/Application Support/Kobo/Kobo Desktop Edition/Kobo.sqlite</code> (Mac). E-reader: <code>.kobo/KoboReader.sqlite</code>. Re-upload after buying new books.</p>
-  {% if kobo %}<div class="row small">✓ database uploaded
-    <form method="post" action="/keys/delete"><input type="hidden" name="kind" value="kobo"><button class="link danger">delete</button></form></div>{% endif %}
-  <form method="post" action="/keys/upload" enctype="multipart/form-data">
-    <input type="hidden" name="kind" value="kobo">
-    <label>Kobo.sqlite / KoboReader.sqlite</label><input type="file" name="file" required>
-    <p><button class="primary">Upload database</button></p>
-  </form>
+  <h2>Kobo</h2>
+  <p class="small muted">Kobo books don't need keys any more. <a href="/accounts#kobo">Sign in to Kobo</a> with an activation code, then pick books on <a href="/kobo">Kobo library</a>.</p>
+  {% if legacy_kobo %}<div class="row small">An old Kobo database you uploaded is still stored. It isn't used any more.
+    <form method="post" action="/keys/delete"><input type="hidden" name="kind" value="kobo"><button class="link danger">delete it</button></form></div>{% endif %}
 </div>
 <div class="panel">
-  <h2>Serials, MACs and passphrases</h2>
+  <h2>Serials and passphrases</h2>
   <form method="post" action="/keys/lists">
     {% for k, label in list_labels.items() %}
       <label>{{ label }} <span class="muted small">(one per line)</span></label>
       <textarea name="{{ k }}">{{ lists[k]|join('\n') }}</textarea>
-      {% if k == 'kobo_ids' %}<p class="small muted">For Kobo desktop, the MAC address of that PC's network adapter (Windows: <code>getmac /v</code>), e.g. <code>AA:BB:CC:DD:EE:FF</code>. For an e-reader, its serial number.</p>{% endif %}
       {% if k == 'kindle_serials' %}<p class="small muted">Found in Settings → Device Info on the Kindle. Only older firmware is supported.</p>{% endif %}
     {% endfor %}
     <p><button class="primary">Save</button></p>

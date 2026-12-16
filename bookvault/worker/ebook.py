@@ -6,7 +6,8 @@ Kindle / Adobe / LCP: import into a throw-away Calibre library with the DeDRM
 and KFX Input plugins (DeDRM strips DRM on import), then ebook-convert to EPUB.
 PDFs stay PDF. Adobe .acsm vouchers are fulfilled on the server (adobe.py)
 before the job reaches a worker, so the worker gets the encrypted EPUB/PDF.
-Kobo kepub: decrypted directly with kobo.py.
+Kobo store books (run_kobo): fetched through the server and decrypted with
+kobo.py using the per-book keys in the spec.
 """
 from __future__ import annotations
 
@@ -200,19 +201,10 @@ def run(spec: dict, ctx: Ctx) -> dict:
     files = _gather(spec, ctx)
     main = _pick_main(files)
     ctx.log(f"main file: {main.name} ({len(files)} file(s) uploaded)")
-    original = None
-    if spec.get("kobo") and kobo.is_kobo_candidate(main):
-        k = spec["kobo"]
-        db_path = ctx.source.fetch_url(k["db_url"], k.get("db_path"), ctx.workdir / "Kobo.sqlite")
-        ctx.progress(0.2, "decrypting Kobo kepub", force=True)
-        epub = ctx.workdir / "out.epub"
-        meta = kobo.decrypt(Path(db_path), k["ids"], main, epub)
-        ctx.log(f"Kobo decryption ok: {meta.get('title')}")
-    elif kobo.is_kobo_candidate(main) and not main.suffix:
-        raise RuntimeError("This looks like a Kobo desktop file. Upload Kobo.sqlite and your PC's MAC "
-                           "address on the Keys page first.")
-    else:
-        epub, original, meta = _calibre_path(spec, ctx, main)
+    if kobo.is_kobo_candidate(main) and not main.suffix:
+        raise RuntimeError("This looks like a file from Kobo desktop. Kobo books now come straight from your "
+                           "Kobo account: sign in on the Accounts page, then pick the books on Kobo library.")
+    epub, original, meta = _calibre_path(spec, ctx, main)
 
     ctx.progress(0.9, "saving", force=True)
     rel = naming.render(spec["template"], meta)
@@ -223,3 +215,27 @@ def run(spec: dict, ctx: Ctx) -> dict:
     ctx.progress(1.0, "done", force=True)
     return {"title": meta.get("title") or main.stem, "outputs": outputs, "backup_kind": "ebook",
             "backup_key": shas[0] if shas else rel, "input_sha256": shas}
+
+
+def run_kobo(spec: dict, ctx: Ctx) -> dict:
+    """A book from a signed-in Kobo library: download, decrypt, save."""
+    meta = spec["meta"]
+    ctx.progress(0.05, "downloading from Kobo", force=True)
+    src = ctx.source.fetch_url(spec["book_url"], None, ctx.workdir / "book.kepub")
+    ctx.log(f"downloaded {src.stat().st_size // 1024} KiB")
+    epub = ctx.workdir / "out.epub"
+    if spec.get("page_keys"):
+        ctx.progress(0.6, "decrypting Kobo kepub", force=True)
+        kobo.decrypt(src, epub, spec["page_keys"])
+        ctx.log(f"Kobo decryption ok ({len(spec['page_keys'])} file(s))")
+    else:
+        shutil.copyfile(src, epub)
+        ctx.log("book has no Kobo DRM")
+    if _epub_has_drm(epub):
+        raise RuntimeError("The Kobo file still has DRM after decryption (Adobe-protected?)")
+    ctx.progress(0.9, "saving", force=True)
+    rel = naming.render(spec["template"], meta)
+    outputs = [ctx.output(rel + ".epub", epub)]
+    ctx.progress(1.0, "done", force=True)
+    return {"title": meta.get("title") or spec["product_id"], "outputs": outputs, "backup_kind": "kobo",
+            "backup_key": spec["product_id"]}

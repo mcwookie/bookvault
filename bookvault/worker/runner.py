@@ -74,11 +74,14 @@ class LocalSource:
     def fetch_url(self, rel_url: str, local_path: str | None, dest: Path) -> Path:
         if local_path:
             return Path(local_path)
-        m = re.fullmatch(r"/api/worker/jobs/(\d+)/kobo-db", rel_url)
-        if m:  # stored encrypted: write a decrypted copy into the job's work dir
-            from .. import jobs, keys
-            dest.write_bytes(keys.read_kobo_db(jobs.get(int(m.group(1)))["user_id"]))
-            dest.chmod(0o600)
+        m = re.fullmatch(r"/api/worker/jobs/(\d+)/kobo-book", rel_url)
+        if m:  # the server holds the Kobo tokens: fetch the book directly
+            from .. import jobs, kobo_svc
+            p = jobs.get(int(m.group(1)))["payload"]
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with open(dest, "wb") as f:
+                for chunk in kobo_svc.stream_book(p["account_id"], p["product_id"]):
+                    f.write(chunk)
         return dest
 
     def put_output(self, rel: str, src: Path, job_id: int, download: str | None = None) -> str:
@@ -220,6 +223,9 @@ def _handler(kind: str) -> Callable:
     if kind == "ebook":
         from . import ebook
         return ebook.run
+    if kind == "kobo":
+        from . import ebook
+        return ebook.run_kobo
     raise ValueError(f"unknown spec kind {kind}")
 
 
