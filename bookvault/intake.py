@@ -15,7 +15,9 @@ from .config import CONFIG
 AUDIO_EXT = (".aax", ".aaxc")
 AUDIO_SIDE = (".voucher",)
 EBOOK_EXT = (".azw", ".azw3", ".azw4", ".azw8", ".kfx", ".kfx-zip", ".mobi", ".prc", ".tpz", ".azw1",
-             ".epub", ".kepub", ".pdf", ".lcpl", ".acsm", ".zip")
+             ".epub", ".kepub", ".pdf", ".acsm", ".zip")
+LCP_MESSAGE = ("Readium LCP DRM (.lcpl, e.g. from ebooks.com) is not supported: no open-source tool "
+               "can remove it. Read it in Thorium Reader, or ask the store for a DRM-free copy.")
 
 
 def new_batch_dir() -> Path:
@@ -113,6 +115,9 @@ def queue_files(paths: list[Path], *, user: dict, dest: str | None = None, force
         groups.setdefault(_stem(p.name), []).append(p)
     for stem, group in groups.items():
         from .worker.kobo import is_kobo_candidate
+        if any(p.suffix.lower() == ".lcpl" for p in group):
+            ignored.extend({"file": p.name, "reason": LCP_MESSAGE} for p in group)
+            continue
         if not any(p.name.lower().endswith(EBOOK_EXT) or is_kobo_candidate(p) for p in group):
             ignored.extend({"file": p.name, "reason": "not a recognised ebook/audiobook file"} for p in group)
             continue

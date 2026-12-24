@@ -2,7 +2,7 @@
 
 A self-hosted web app for backing up ebooks and audiobooks you've **bought**: it removes the DRM and saves standard files.
 
-- **Ebooks** (Kindle, Adobe ADEPT, LCP) → EPUB (PDFs stay PDF), using Calibre with the DeDRM and KFX Input plugins. Adobe `.acsm` files are downloaded by BookVault itself, without Adobe Digital Editions.
+- **Ebooks** (Kindle, Adobe ADEPT) → EPUB (PDFs stay PDF), using Calibre with the DeDRM and KFX Input plugins. Adobe `.acsm` files are downloaded by BookVault itself, without Adobe Digital Editions.
 - **Kobo** → EPUB, straight from your Kobo account: sign in with an activation code, pick books, done.
 - **Audiobooks** (Audible AAX/AAXC) → MP4/M4B with chapters, cover and tags. This is a Python port of `audible-convert.sh`.
 

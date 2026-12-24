@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Brian Vogle
 """Ebook DRM removal + EPUB conversion.
 
-Kindle / Adobe / LCP: import into a throw-away Calibre library with the DeDRM
+Kindle / Adobe: import into a throw-away Calibre library with the DeDRM
 and KFX Input plugins (DeDRM strips DRM on import), then ebook-convert to EPUB.
 PDFs stay PDF. Adobe .acsm vouchers are fulfilled on the server (adobe.py)
 before the job reaches a worker, so the worker gets the encrypted EPUB/PDF.
@@ -28,7 +28,7 @@ CALIBRE_BIN = Path(os.environ.get("BV_CALIBRE_BIN", "/opt/calibre"))
 
 # Main-file preference when several files make up one book (e.g. Kindle for PC folders)
 PRIORITY = [".kfx-zip", ".azw", ".azw3", ".azw8", ".kfx", ".mobi", ".prc", ".azw4", ".tpz", ".azw1",
-            ".epub", ".kepub", ".pdf", ".lcpl"]
+            ".epub", ".kepub", ".pdf"]
 FONT_OBFUSCATION = {"http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"}
 SIDE_FILES = (".acsm", ".res", ".md", ".voucher", ".mbp", ".mbp1", ".apnx", ".phl", ".ea", ".sdr", ".yjf", ".yjr")
 
@@ -148,6 +148,14 @@ def _pdf_has_drm(path: Path) -> bool:
     return b"EBX_HANDLER" in data
 
 
+def _is_lcp(path: Path) -> bool:
+    try:
+        with zipfile.ZipFile(path) as z:
+            return "META-INF/license.lcpl" in z.namelist()
+    except zipfile.BadZipFile:
+        return False
+
+
 def _calibre_path(spec: dict, ctx: Ctx, main: Path) -> tuple[Path, Path | None, dict]:
     env = _calibre_env(ctx.workdir)
     (Path(env["CALIBRE_CONFIG_DIRECTORY"]) / "plugins" / "dedrm.json").write_text(json.dumps(spec["dedrm"]))
@@ -204,6 +212,9 @@ def run(spec: dict, ctx: Ctx) -> dict:
     if kobo.is_kobo_candidate(main) and not main.suffix:
         raise RuntimeError("This looks like a file from Kobo desktop. Kobo books now come straight from your "
                            "Kobo account: sign in on the Accounts page, then pick the books on Kobo library.")
+    if main.suffix.lower() == ".epub" and _is_lcp(main):
+        raise RuntimeError("This EPUB uses Readium LCP DRM, which can't be removed (no open-source tool "
+                           "supports it). Read it in Thorium Reader, or ask the store for a DRM-free copy.")
     epub, original, meta = _calibre_path(spec, ctx, main)
 
     ctx.progress(0.9, "saving", force=True)

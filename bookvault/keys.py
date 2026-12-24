@@ -5,7 +5,7 @@
 Each user has their own keys. Layout under /config/keys/u<user id>/:
   kindle/<name>.k4i     Kindle for PC/Mac key (JSON, from DeDRM's kindlekey.py)
   adobe/<name>.der      Adobe/ADE key (from DeDRM's adobekey.py)
-  lists.json            e-ink Kindle serials, Kindle PIDs, LCP passphrases
+  lists.json            e-ink Kindle serials, Kindle PIDs
 
 Kobo books no longer need keys: they come from the signed-in Kobo library
 (kobo_svc.py). Older installs may still hold an uploaded kobo/Kobo.sqlite,
@@ -24,7 +24,6 @@ from .config import CONFIG
 LIST_KEYS = {
     "kindle_serials": "E-ink Kindle serial numbers",
     "kindle_pids": "Mobipocket / Kindle PIDs",
-    "lcp_passphrases": "Readium LCP passphrases",
 }
 
 
@@ -126,7 +125,7 @@ def dedrm_prefs(uid: int) -> dict:
         "androidkeys": {},
         "pids": lst["kindle_pids"],
         "serials": lst["kindle_serials"],
-        "lcp_passphrases": lst["lcp_passphrases"],
+        "lcp_passphrases": [],
         "adobe_pdf_passphrases": [],
         "adobewineprefix": "",
         "kindlewineprefix": "",

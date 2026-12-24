@@ -208,6 +208,27 @@ def test_upload_grouping(tmp_path):
     _clear_jobs()
 
 
+
+def test_lcp_refused(tmp_path):
+    from bookvault.worker import ebook
+    _clear_jobs()
+    batch = intake.new_batch_dir()
+    lic = batch / "2001__A_Space_Odyssey.lcpl"
+    lic.write_text('{"id": "x", "encryption": {"profile": "http://readium.org/lcp/profile-2.9"}}')
+    res = intake.queue_files([lic], user=ADMIN)
+    assert res["created"] == []
+    assert res["ignored"][0]["file"] == lic.name and "LCP" in res["ignored"][0]["reason"]
+    # an EPUB with an embedded LCP licence is detected (the worker refuses it with a clear message)
+    epub = tmp_path / "lcp.epub"
+    with zipfile.ZipFile(epub, "w") as z:
+        z.writestr("mimetype", "application/epub+zip")
+        z.writestr("META-INF/license.lcpl", "{}")
+    plain = tmp_path / "plain.epub"
+    with zipfile.ZipFile(plain, "w") as z:
+        z.writestr("mimetype", "application/epub+zip")
+    assert ebook._is_lcp(epub) and not ebook._is_lcp(plain)
+    _clear_jobs()
+
 # ---------------------------------------------------------------- ebook pipeline (needs calibre, i.e. in the image)
 
 HAVE_CALIBRE = shutil.which("ebook-convert") is not None and Path("/opt/calibre-config").exists()
