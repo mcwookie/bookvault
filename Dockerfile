@@ -40,10 +40,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
-# calibre (official binary build, pinned)
+# calibre (official binary build, pinned; calibre's own server keeps old versions, GitHub only the latest)
 RUN arch="$(dpkg --print-architecture)"; case "$arch" in amd64) carch=x86_64;; arm64) carch=arm64;; *) echo "unsupported $arch"; exit 1;; esac; \
     mkdir -p /opt/calibre \
-    && curl -fsSL "https://github.com/kovidgoyal/calibre/releases/download/v${CALIBRE_VERSION}/calibre-${CALIBRE_VERSION}-${carch}.txz" \
+    && curl -fsSL "https://download.calibre-ebook.com/${CALIBRE_VERSION}/calibre-${CALIBRE_VERSION}-${carch}.txz" \
        | tar xJ -C /opt/calibre \
     && /opt/calibre/ebook-convert --version | head -1
 
