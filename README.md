@@ -189,7 +189,7 @@ Layout:
 - `worker/`: `runner.py` (local and remote worker loop), `audio.py`, `ebook.py`, `kobo.py`
 
 Pinned components (Dockerfile build args):
-- Calibre `9.20.0`
+- Calibre `9.21.0`
 - DeDRM, from noDRM master at commit `7379b45` (its last tagged release predates current Calibre)
 - KFX Input, latest from the Calibre plugin index
 - `audible==0.13.1`
