@@ -20,7 +20,7 @@ RUN curl -fsSL -o /build/out/KFX_Input.zip "${KFX_INPUT_URL}"
 
 # ---------------------------------------------------------------- runtime
 FROM debian:${DEBIAN}
-ARG CALIBRE_VERSION=9.20.0
+ARG CALIBRE_VERSION=9.21.0
 # uid/gid the app runs as; match the owner of your output folders
 ARG PUID=1000
 ARG PGID=1000

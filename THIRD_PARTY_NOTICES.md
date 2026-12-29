@@ -85,7 +85,7 @@ BookVault, and their licenses do not change BookVault's.
 
 | Program | License | Source |
 |---|---|---|
-| Calibre 9.20.0 | GPL-3.0 | <https://github.com/kovidgoyal/calibre> |
+| Calibre 9.21.0 | GPL-3.0 | <https://github.com/kovidgoyal/calibre> |
 | DeDRM plugin (noDRM, commit 7379b45) | GPL-3.0 | <https://github.com/noDRM/DeDRM_tools> |
 | KFX Input plugin | GPL-3.0 | <https://www.mobileread.com/forums/showthread.php?t=291290> |
 | FFmpeg (Debian package) | GPL-2.0+ / LGPL-2.1+ | <https://ffmpeg.org>, Debian source packages |
